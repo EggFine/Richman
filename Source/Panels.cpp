@@ -20,7 +20,6 @@ void Table::dialog() {
     case Page::Business:
     case Page::Defense: marketView(); break;
     case Page::Bulletin: bulletin(); break;
-    case Page::City: cityView(); break;
     case Page::Editor: editorView(); break;
     case Page::Room: roomView(); break;
     case Page::Stocks: stocksView(); break;
@@ -421,6 +420,10 @@ void Table::optionsView() {
              "Last survivor wins. Sprint ranks net worth after day 30."},
             {"经营模式放弃购买时全员密封竞价。点新闻查看行情。",
              "Business mode opens sealed bidding on pass. Click news to view market effects."},
+            {"3D 城市用左键旋转，右键平移，滚轮缩放，Home 复位。",
+             "In 3D drag to orbit, right-drag to pan, scroll to zoom. Home resets."},
+            {"W 天气    X 跟随镜头    J 联机回放（主菜单）",
+             "W Weather    X Follow    J LAN replay from the main menu"},
             {"B 道具    T 交易    D 经营    C 城市    I 简看 AI    V 单机回放",
              "B Items    T Deal    D Develop    C City    I Brief AI    V Replay"},
             {"空格 掷骰、确认或继续    F 切换节奏    P 放弃    K 出狱    F11 全屏",
@@ -428,7 +431,7 @@ void Table::optionsView() {
             {"N 联机    Tab 排行    S 股票    A 资产    L 彩票    H 记录    G 语言",
              "N LAN    Tab Standings    S Stocks    A Assets    L Lotto    H History    G Language"}};
         for (int i = 0; i < int(std::size(rules)); ++i) {
-            const float y = 211.f + i * 44;
+            const float y = 203.f + i * 37;
             icon(Dot, 308, y, 10, 0, i < 7 ? blue : green);
             text(rules[i](g.english), 331, y, 20, ink, 0, 763);
         }

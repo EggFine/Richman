@@ -1,27 +1,48 @@
-# 大富翁 Richman 8.2
+# 大富翁 Richman 8.3
 
 [![Windows 构建](https://github.com/EggFine/Richman/actions/workflows/desktop.yml/badge.svg?branch=main)](https://github.com/EggFine/Richman/actions/workflows/desktop.yml)
 [![最新版本](https://img.shields.io/github/v/release/EggFine/Richman)](https://github.com/EggFine/Richman/releases/latest)
 [English](README.en.md)
 
-和朋友在同一局域网里买地、收租、炒股，或独自挑战 AI。Windows 桌面版用 [bEngine](https://github.com/EggFine/bEngine) 绘制 3D 骰子和棋子，支持 2 至 8 个席位、3 张地图和 2 种赛制。
+和朋友在同一局域网里买地、收租、炒股，或独自挑战 AI。Windows 桌面版用 [bEngine](https://github.com/EggFine/bEngine) 绘制可操作的 3D 城市和经典 2D 棋盘，支持 2 至 8 个席位、3 张地图和 2 种赛制。
 
 **[下载 Windows x64 版](https://github.com/EggFine/Richman/releases/latest/download/Richman-win64.zip)**
 
 [版本说明与 SHA-256 校验文件](https://github.com/EggFine/Richman/releases/latest) | [在线游玩 v5 网页遗产版](https://eggfine.github.io/Richman/) | [遗产版源码](Web/)
 
-![主菜单](Docs/Menu.png)
+![经典环线的微缩城市与道路](Docs/City.png)
+
+## 在城市里玩完一局
+
+新局默认使用 **3D 城市**。从观察全城到跟随一辆小车经过自己的商场，按 **C** 就能在 3D 和 2D 之间切换。两个视角共用同一局的骰点、回合和资产，联机时每台电脑可以独立选择。
+
+| 城市操作 | 用法 |
+| --- | --- |
+| 旋转、平移、缩放 | 左键拖动、右键拖动、滚轮。方向键也可以旋转和缩放 |
+| 跟随和复位 | X 切换跟随与自由镜头，Home 恢复初始视角 |
+| 查看地块 | 点中地块，再点浮出的标签查看详细信息 |
+| 切换天气 | W 在自动昼夜、晴天、夜景、阵雨和飘雪间切换 |
+| 经营与交易 | B 进商店，D 改造，T 提议交易。可在棋盘下方直接购地或升级 |
+
+行棋时，镜头会跟车沿路移动。掷骰时有碰撞和回弹，停稳后显示总步数与目的地。网络对局由房主确定骰点，动画会停在相应点数上。买地与改造会出现施工、扬尘与阵营旗帜。城市中央的楼群和港口帆船也会随对局天数变化。
+
+<table>
+  <tr><td width="50%"><img src="Docs/CityDice.png" alt="3D 骰盘"><br><sub>骰盘与目的地</sub></td><td width="50%"><img src="Docs/CityDrive.png" alt="车辆沿道路行驶"><br><sub>镜头跟车移动</sub></td></tr>
+  <tr><td><img src="Docs/CityRail.png" alt="神州高铁的钟楼车站"><br><sub>神州高铁</sub></td><td><img src="Docs/CityIsland.png" alt="海岛假日的灯塔"><br><sub>海岛假日</sub></td></tr>
+</table>
 
 ## 开始游戏
 
 解压 Windows x64 版后运行 `Richman.exe`，请保留同级的 `Assets` 文件夹。主菜单可以开始单人游戏、加入局域网、查看玩法或调整设置。有未结束的单机存档时，「继续游戏」会显示当前地图和天数。单机对局中按 Esc 可以暂停并返回主菜单。
+
+![主菜单](Docs/Menu.png)
 
 ## 经营模式
 
 新局默认启用经营模式和角色特性。点击选图页上方的模式按钮，也可以只开经营模式，或保留原版规则。原版规则下，放弃购买就结束本回合。旧存档继续沿用原来的玩法。
 
 - **密封拍卖**　放弃购买无主城市后，全体在局玩家都有一次出价机会，起拍价是地价的 60%。只有中标者付钱。同价由行动者的下一席起依次优先，出价顺序不影响结果。按 P 可弃标。
-- **交易**　掷骰前按 T，每回合可发一次提案。双方可各提供一处未抵押、未停业的地产，还可用现金或一件道具补差。正数表示你付款，负数表示你收款。对方接受后一起交割。
+- **交易**　掷骰前按 T，每回合可发一次提案。双方可各提供一处未抵押、未停业的地产，还可用现金或一件道具补差。正数表示你付款，负数表示你收款。对方可以对现金补差还价一次。还价后由发起人确认，双方同意才会交割。
 - **道具**　按 B 购买遥控骰、路障、折租卡、免租卡、出狱卡、停业卡或收购卡。遥控骰可指定 2 到 12 步，路障拦下第一个经过的对手。每回合掷骰前可主动使用一次，出狱卡和租金减免单独处理。
 - **经营**　按 D 为地产选择住宅、商场、酒店、银行、工厂或地标。商场从过路客获得营业额，酒店加租，银行和工厂产生每日收入。持有同侧两处未抵押且正常营业的地产，租金提高 25%，地标可再提高 25%。
 - **市场与角色**　每五天更新一次市况。点棋盘上方的快报查看当前影响。每个席位的特性不同，按 Tab 可以查看全部角色的加成。
@@ -37,15 +58,15 @@
   </tr>
 </table>
 
-## 城市、路线与回放
+## AI 与难度
 
-按 **C** 打开当前棋盘的 3D 微缩城市。拖动或按左右方向键转动视角，滚轮缩放，点地块查看所有者、用途和租金。可以切换昼夜。行棋和决策在原棋盘上进行。
+开局页可选「轻松」「标准」「挑战」。经营模式下，电脑按席位形成不同偏好。猫老板更看重股票，小青蛙倾向于连片经营，紫兔善用路障和停业卡，橘虎偏爱升级，胖达保留较多现金，小桃喜欢彩票，棕熊会争夺相邻地产。标准与挑战难度会计算接下来两枚骰子落到各处的租金风险，留出现金，并可能主动提出交易。AI 看不到未来的掷骰结果，也不会读取别人的密封报价。
 
-![微缩城市与可交互地块](Docs/City.png)
+## 路线与回放
 
 在开局页点「编辑地图」，依次点两座城市来交换位置。特殊格和路线长度固定。三条路线分别保存，局域网开局时由房主同步布局。
 
-单机中或主菜单按 **V**，查看当前或最近一局单机回放。离开房间后，在主菜单按 **J** 看上一次联机记录。空格播放或暂停，拖动进度条定位，方向键逐步查看，F 切换 0.5 到 4 倍速，Esc 回到原来的进度。回放读取状态快照，不会二次结算。联机只记录本机收到的公开信息，未公开的出价和重连凭据不会写入回放。
+单机中或主菜单按 **V**，查看当前或最近一局单机回放。离开房间后，在主菜单按 **J** 看上一次联机记录。空格播放或暂停，拖动进度条定位，方向键逐步查看，F 切换 0.5 到 4 倍速，回放时也可按 C 切换棋盘，Esc 回到原来的进度。回放读取状态快照，不会二次结算。联机只记录本机收到的公开信息，未公开的出价和重连凭据不会写入回放。
 
 ## v5 网页遗产版
 
@@ -82,7 +103,7 @@
 
 ## 局域网
 
-1. 所有人运行相同的 8.2 版。房主按 N，选地图、赛制、玩法和总席位数，可设置最多 8 位数字的房间码。创建房间后，等待朋友加入。
+1. 所有人运行相同的 8.3 版。房主按 N，选地图、赛制、玩法和总席位数，可设置最多 8 位数字的房间码。创建房间后，等待朋友加入。
 2. 客机可以点「发现局域网房间」选择地址，或手动输入房主 IPv4。有房间码时先填写，再加入或旁观。最多 8 个玩家席位，另支持最多 8 个只读观众。
 3. 至少两名真人连接后可开局，未坐满的席位由 AI 补齐。开局后可加入观战，新玩家不能替换 AI。
 4. 房主负责掷骰、计时、结算和同步。拍卖、交易和付租选择设有 45 秒时限。超时按弃标、拒绝交易或优先使用减免处理。打开菜单时联机时钟仍在走。
@@ -102,7 +123,7 @@
 | 操作 | 按键 |
 | --- | --- |
 | 道具 / 交易 / 经营 | B / T / D |
-| 城市漫游 / AI 简看 | C / I |
+| 2D 与 3D 切换 / AI 简看 | C / I |
 | 单机回放 / 联机回放（主菜单） | V / J |
 | 地图与联机 / 资产排行 | N / Tab |
 | 掷骰、继续、买地、升级、确认卡牌 | 空格或 Enter |
@@ -120,13 +141,13 @@
 - 命运与机会卡各 18 张。收付款卡对其余在局玩家逐一生效。探监不受罚，被捕暂停两回合，出狱卡可提前离开。免费停车休息一回合。
 - 快线直达对站，越过起点仍发工资。加速再走三格。保险可以累积。原版规则自动抵租，经营模式可选择使用。银行利息为现金的 10%，最低 $300，最高 $2,000。路桥费 $600 进入公共奖池，停在聚宝盆领走累计费用和 $500。
 
-单机进度自动保存到 `%APPDATA%\bEngine\Richman\game.sav`，兼容第 1 至 3 版桌面存档格式。单机和联机回放分别为同目录的 `game.replay` 与 `lan.replay`，每份上限 32 MiB。设置保存在同目录的 `settings.txt`。行走途中退出可能重播移动，骰子结果保留。联机不覆盖单机存档。使用 `Richman.exe --guest` 可临时开局，跳过存档读写。
+单机进度自动保存到 `%APPDATA%\bEngine\Richman\game.sav`，可读取第 1 至 4 版桌面存档，写入第 5 版。若打算退回旧版，请先备份存档。镜头偏好保存在同目录的 `view.txt`。单机和联机回放分别为同目录的 `game.replay` 与 `lan.replay`，每份上限 32 MiB。设置保存在同目录的 `settings.txt`。行走途中退出可能重播移动，骰子结果保留。联机不覆盖单机存档。使用 `Richman.exe --guest` 可临时开局，跳过存档读写。
 
 ## 构建与测试
 
 需要 C++23、Windows SDK、CMake 3.28 或更新版、Ninja 和 Git。已配置 MSVC x64 的终端可直接运行 `Run.cmd` 或 `Run.cmd debug`。首次配置会下载缺失的依赖。
 
-CMake 默认从 GitHub 直接获取 [bEngine `d4b2275`](https://github.com/EggFine/bEngine/commit/d4b2275564039f6473f0b85911006fe24d3b42e4)。若要联调本地引擎，配置时传入 `-DBENGINE_ROOT=D:/path/to/bEngine`。传入 `-DBENGINE_ROOT=` 可恢复默认依赖。
+CMake 默认从 GitHub 直接获取 [bEngine `0e17f04`](https://github.com/EggFine/bEngine/commit/0e17f04d45a53df9cdc5548aa4293fa9624ca49a)。若要联调本地引擎，配置时传入 `-DBENGINE_ROOT=D:/path/to/bEngine`。传入 `-DBENGINE_ROOT=` 可恢复默认依赖。
 
 ```powershell
 cmake --preset release
@@ -136,18 +157,19 @@ cmake --install out/build/release --prefix out/Richman-win64
 .\out\Richman-win64\Richman.exe
 ```
 
+- [Director.cpp](Source/Director.cpp) 用 `bEngine::Scene3D` 跟踪行棋和拾取地块。[City.cpp](Source/City.cpp) 处理三维棋盘操作，镜头设置独立于规则和联机状态。
 - [Models.cpp](Source/Models.cpp) 用 `be::Mesh` 建模。[Table.cpp](Source/Table.cpp) 和 [Effects.cpp](Source/Effects.cpp) 组合 2D 画布、3D 模型、过渡和粒子。启用 `BENGINE_MIXED`，用 `Renderer2D::render3D` 渲染小型网格视图。Windows 在 SDL 的 D3D11 驱动下可直接渲染到画布纹理，其他环境回退到 CPU 深度缓冲。静止模型缓存为图层，旋转的骰子、卡牌和建筑按姿态更新，无需 Vulkan SDK。
 - [Catalog.hpp](Source/Catalog.hpp) 定义地图、股票和卡牌。[Game.cpp](Source/Game.cpp) 管理规则和 AI，[Save.cpp](Source/Save.cpp) 负责存档。[Market.cpp](Source/Market.cpp) 管理拍卖、交易和经营。[Playback.cpp](Source/Playback.cpp) 使用 `bEngine::Playback` 编排动画与回放。[Lan.cpp](Source/Lan.cpp) 用 `bEngine::Network` 收发操作、完整状态和增量更新。
-- [Tests](Tests/) 包含规则、八端回环联机、音频循环与混音、界面交互和启动测试。`out\build\release\bin\TableTests.exe out/shots` 导出实机截图。末尾加 `--small` 检查缩放，或运行 `TableTests.exe out/reel --reel` 导出 30 fps 演示帧。替换为 `--market-reel` 可录制经营模式演示与同帧立体声。
+- [Tests](Tests/) 包含规则、八端回环联机、音频循环与混音、界面交互和启动测试。`out\build\release\bin\TableTests.exe out/shots` 导出实机截图。末尾加 `--small` 检查缩放，或运行 `TableTests.exe out/reel --reel` 导出 30 fps 演示帧。替换为 `--market-reel` 或 `--city-reel` 可录制经营模式或 3D 演示与同帧立体声。`TableTests.exe --campaign` 用三张地图验证不同人数和难度的完整对局。
 - [Menu.cpp](Source/Menu.cpp) 负责主菜单和续局入口，[Turn.cpp](Source/Turn.cpp) 展示当前行动者、移动路径和回合结果。
 
 ## 发布
 
-[桌面版工作流](.github/workflows/desktop.yml) 在 Windows x64 上编译并运行 CTest，随后打包、解压并启动游戏。推送与 CMake 版本一致的 `vX.Y.Z` 标签后，工作流会校验 ZIP 并发布 GitHub Release。各版本的说明位于 [Docs/Releases](Docs/Releases/)。
+[桌面版工作流](.github/workflows/desktop.yml) 在 Windows x64 上编译并运行 CTest，随后打包、解压，分别启动主菜单与 3D 城市。推送与 CMake 版本一致的 `vX.Y.Z` 标签后，工作流会校验 ZIP 并发布 GitHub Release。各版本的说明位于 [Docs/Releases](Docs/Releases/)。
 
 ## 素材与许可
 
-主菜单和棋盘海滨插画由内置 imagegen 工具生成，[美术记录](Tools/Art.md) 保留了提示词。角色、建筑、骰子、列车和海岛为代码生成的三维网格。配乐与音效由 OpenAI Sound 生成并剪辑混音。图标源文件为 [Pieces.cjs](Tools/Pieces.cjs)。标题字由 [Wordmark.cjs](Tools/Wordmark.cjs) 生成。重建标题和图标需要 `@resvg/resvg-js@2.6.2`。
+主菜单和棋盘海滨插画由内置 imagegen 工具生成，[美术记录](Tools/Art.md) 保留了提示词。角色、建筑、骰子、列车和海岛为代码生成的三维网格。水上飞机 [Skyliner.gltf](Assets/Skyliner.gltf) 是为本项目制作的原创低多边形模型，采用仓库的 [LICENSE](LICENSE)。配乐与音效由 OpenAI Sound 生成并剪辑混音。图标源文件为 [Pieces.cjs](Tools/Pieces.cjs)。标题字由 [Wordmark.cjs](Tools/Wordmark.cjs) 生成。重建标题和图标需要 `@resvg/resvg-js@2.6.2`。
 
 修改文字后，可安装 Python 的 fontTools，运行 `python Tools/Font.py path/to/NotoSansSC.ttf` 重建字形子集。脚本使用本地 bEngine 的 `Tools/SubsetFont.py`，引擎不在同级时设置环境变量 `BENGINE_ROOT`。
 

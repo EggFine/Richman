@@ -19,15 +19,18 @@ Compress-Archive -LiteralPath $Install -DestinationPath $archive -CompressionLev
 $check = Join-Path 'out' ("Package check " + [guid]::NewGuid().ToString('N'))
 Expand-Archive -LiteralPath $archive -DestinationPath $check
 $game = Join-Path $check 'Richman-win64'
-foreach ($item in @('Richman.exe','Play.txt','Assets/Seaside.png','Assets/Title.png','Assets/Table.ttf',
+foreach ($item in @('Richman.exe','Play.txt','Assets/Seaside.png','Assets/Skyliner.gltf','Assets/Title.png','Assets/Table.ttf',
     'Assets/Marina.ogg','Assets/Arcade.ogg','Assets/Express.ogg','Assets/Lagoon.ogg',
     'Assets/Tap.wav','Assets/Roll.wav','Assets/Build.wav','Assets/Win.wav','Assets/Loss.wav',
-    'Licenses/bEngine.txt','Licenses/bEngine-NOTICE.txt','Licenses/Noto-OFL.txt','Licenses/Richman.txt')) {
+    'Licenses/bEngine.txt','Licenses/bEngine-NOTICE.txt','Licenses/Noto-OFL.txt','Licenses/cgltf.txt','Licenses/Richman.txt')) {
     if (!(Test-Path -LiteralPath (Join-Path $game $item) -PathType Leaf)) { throw "Missing $item" }
 }
 $frame = Join-Path $check 'menu.png'
 & (Join-Path $game 'Richman.exe') --smoke-test $frame | Out-Host
 if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $frame -PathType Leaf)) { throw 'Installed game failed to start' }
+$city = Join-Path $check 'city.png'
+& (Join-Path $game 'Richman.exe') --smoke-city $city | Out-Host
+if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $city -PathType Leaf)) { throw 'Installed city failed to start' }
 $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
 [IO.File]::WriteAllText((Join-Path $Output 'SHA256SUMS.txt'), "$hash  Richman-win64.zip" + [char]10)
 if (Test-Path -LiteralPath $notes) {

@@ -14,6 +14,16 @@ void Table::openMenu(bool hasSave) {
         loadRoomReplay();
         if (!file.empty()) {
             try {
+                const auto view = file.parent_path() / "view.txt";
+                if (fs::exists(view)) preferCity = be::readFile(view, 8) == "3D";
+                cityMode = hasSave && preferCity && g.advanced;
+                if (fs::exists(view) && hasSave) cityMode = preferCity;
+            } catch (const std::exception&) {
+                saveFailed = true;
+            }
+        }
+        if (!file.empty()) {
+            try {
                 const auto path = file.parent_path() / "settings.txt";
                 if (fs::exists(path)) {
                     const auto prefs = be::readFile(path, 32);
@@ -67,10 +77,12 @@ void Table::newGame() {
     if (!blueprint.empty()) fresh.setLayout(blueprint);
     tape = {};
     tapeFull = false;
+    fresh.difficulty = challenge;
     fresh.english = g.english;
     fresh.muted = g.muted;
     fresh.pace = g.pace;
     g = std::move(fresh);
+    cityMode = preferCity;
     atTitle = false;
     resumable = true;
     resetView();
@@ -80,6 +92,7 @@ void Table::newGame() {
 
 void Table::startSession() {
     fromTitle = atTitle;
+    cityMode = preferCity;
     recordedSeat = observer() ? -1 : self();
     soloFull = tapeFull;
     soloTape = std::move(tape);

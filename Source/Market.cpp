@@ -29,11 +29,30 @@ bool Game::canBid(int seat) const {
            auction.bids[seat] == pending;
 }
 
+Money Game::riskReserve(int seat) const {
+    if (!advanced) return 1600;
+    constexpr Money base[]{1950, 1650, 1180, 1540, 1340, 2900, 1290, 960};
+    const auto& p = players[seat];
+    Money reserveCash = base[seat];
+    if (!difficulty || p.shields) return reserveCash;
+    Money exposure = 0;
+    // Expected expense for each known outcome of two dice. No future rolls are inspected.
+    for (int n = 2; n <= 12; ++n) {
+        const int i = (p.space + n) % size();
+        if (deeds[i].owner >= 0 && deeds[i].owner != seat) exposure += rent(i) * (6 - std::abs(7 - n));
+    }
+    if (p.stock(Item::Discount)) exposure /= 2;
+    reserveCash += std::min<Money>(4800, exposure * (difficulty == 2 ? 3 : 1) / 36);
+    return reserveCash;
+}
+
 void Game::autoBid(int seat) {
     const auto& p = players[seat];
-    const auto value = tiles[position()].price;
-    const Money offer =
-        std::min<Money>(p.cash - 1600, value * (65 + pick(39) + (district(position(), seat) ? 12 : 0)) / 100);
+    constexpr int willingness[]{87, 80, 98, 84, 94, 75, 85, 103};
+    const Money price = tiles[position()].price;
+    const int premium = district(position(), seat) ? 12 + difficulty * 5 : 0;
+    const int percent = willingness[seat] + premium + pick(19) - 9 - (difficulty ? 0 : 11);
+    const Money offer = std::min(p.cash - riskReserve(seat), price * percent / 100);
     auction.bids[seat] = offer >= reserve() ? offer : 0;
 }
 
@@ -104,7 +123,7 @@ bool Game::validDeal(const Proposal& t) const {
 }
 
 bool Game::propose(Proposal exchange) {
-    if (phase != Phase::Ready || current().bot || offered || !validDeal(exchange)) return false;
+    if (phase != Phase::Ready || offered || !validDeal(exchange)) return false;
     deal = exchange;
     offered = true;
     ++decision;
@@ -113,19 +132,74 @@ bool Game::propose(Proposal exchange) {
     return true;
 }
 
+bool Game::seekDeal() {
+    if (!advanced || !current().bot || offered || !difficulty || day < 3 ||
+        current().cash < riskReserve(turn) + 1200)
+        return false;
+    if ((day + turn) % (difficulty == 2 ? 3 : 5) != 0) return false;
+    int best = -1;
+    Money highest = 0, cost = 0;
+    for (int i = 0; i < size(); ++i) {
+        const auto& d = deeds[i];
+        if (d.owner < 0 || d.owner == turn || d.mortgaged || d.closed) continue;
+        const bool joins = district(i, turn);
+        if (!joins && turn != 7) continue;
+        const Money bidPrice = Money(tiles[i].price) * (1 + d.level) * (joins ? 118 : 112) / 100;
+        const Money value = (joins ? 4 : 1) * rent(i);
+        if (value > highest && current().cash - bidPrice >= riskReserve(turn)) {
+            best = i;
+            highest = value;
+            cost = bidPrice;
+        }
+    }
+    return best >= 0 && propose({deeds[best].owner, -1, best, cost});
+}
+
+bool Game::counter(int seat, Money extra) {
+    if (phase != Phase::Deal || seat != deal.peer || countered || extra <= 0 || extra > 5000) return false;
+    auto revised = deal;
+    revised.cash += extra;
+    if (!validDeal(revised)) return false;
+    deal = revised;
+    countered = true;
+    ++decision;
+    record(Event::Countered, seat, extra);
+    return true;
+}
+
+namespace {
+Money worthFor(const Game& g, int i, int seat) {
+    if (i < 0) return 0;
+    const Money price = Money(g.tiles[i].price) * (g.deeds[i].level + 1);
+    return price * (g.district(i, seat) ? 125 : 100) / 100;
+}
+} // namespace
 bool Game::autoAccept() const {
-    const auto worth = [&](int i, int seat) -> Money {
-        if (i < 0) return 0;
-        return Money(tiles[i].price) * (deeds[i].level + 1) * (district(i, seat) ? 12 : 10) / 10;
-    };
     const auto value = deal.item ? products[std::abs(deal.item) - 1].price : 0;
-    const Money offeredValue = worth(deal.give, deal.peer) + deal.cash + (deal.item > 0 ? value : 0);
-    const Money requestedValue = worth(deal.want, deal.peer) + (deal.item < 0 ? value : 0);
-    return players[deal.peer].cash + deal.cash >= 1000 && offeredValue * 10 >= requestedValue * 11;
+    const int seat = responding();
+    const Money left = worthFor(*this, deal.give, seat) + (deal.item > 0 ? value : 0);
+    const Money right = worthFor(*this, deal.want, seat) + (deal.item < 0 ? value : 0);
+    if (countered) return current().cash - deal.cash >= riskReserve(turn) && right * 100 / 95 >= left + deal.cash;
+    const int margin = difficulty == 0 ? 95 : difficulty == 1 ? 110 : 115;
+    return players[seat].cash + deal.cash >= riskReserve(seat) && left + deal.cash >= (right * margin + 99) / 100;
+}
+void Game::negotiate() {
+    const int seat = responding();
+    const bool accepts = autoAccept();
+    if (!accepts && !countered && difficulty && deal.want >= 0) {
+        const auto value = deal.item ? products[std::abs(deal.item) - 1].price : 0;
+        const Money ask = worthFor(*this, deal.want, seat) * (difficulty == 2 ? 115 : 110) / 100 -
+                          worthFor(*this, deal.give, seat) - deal.cash + (deal.item < 0 ? value : -value);
+        if (ask > 0 && ask <= 2500 && players[seat].cash + deal.cash + ask >= riskReserve(seat) &&
+            counter(seat, ask))
+            return;
+    }
+    respond(seat, accepts);
 }
 
 bool Game::respond(int seat, bool accept) {
-    if (phase != Phase::Deal || (seat != deal.peer && (accept || seat != turn))) return false;
+    if (phase != Phase::Deal || (seat != responding() && (accept || (seat != turn && seat != deal.peer))))
+        return false;
     if (accept) {
         if (!validDeal(deal)) return false;
         if (deal.give >= 0) deeds[deal.give].owner = deal.peer;
@@ -140,7 +214,8 @@ bool Game::respond(int seat, bool accept) {
         }
     }
     record(accept ? Event::Accepted : Event::Declined, deal.peer, deal.cash);
-    phase = Phase::Ready;
+    phase = current().bot ? Phase::Trading : Phase::Ready;
+    countered = false;
     deal = {};
     return true;
 }
@@ -305,24 +380,62 @@ void Game::economy() {
 }
 void Game::botTools() {
     if (!advanced) return;
-    if (current().cash > 4300 && !current().shields && pick(4) == 0) shop(int(Item::Shield));
-    if (current().cash > 4200 && !current().stock(Item::Discount) && pick(3) == 0) shop(int(Item::Discount));
-    if (current().cash > 3900 && pick(5) == 0) {
-        if (!current().stock(Item::Dice)) shop(int(Item::Dice));
-        int best = 0;
-        for (int n = 2; n <= 12; ++n) {
-            int i = (position() + n) % size();
-            if (city(i) && deeds[i].owner == turn && deeds[i].upgradable()) {
-                best = n;
+    const Money floor = riskReserve(turn);
+    const auto spare = [&](int cost) { return current().cash >= floor + cost; };
+    if (turn == 6 && spare(1300) && current().tickets.size() < 3) ticket({1 + pick(3), 4 + pick(3), 7 + pick(4)});
+    if (spare(2600) && !current().shields && pick(turn == 5 ? 2 : 5) == 0) shop(int(Item::Shield));
+    if (spare(1500) && !current().stock(Item::Discount) && pick(4) == 0) shop(int(Item::Discount));
+    if (difficulty > 0 && turn == 3 && spare(1300) && !usedItem) {
+        int ahead = 0;
+        for (int i = 1; i <= 12; ++i)
+            if (barriers[(position() + i) % size()] < 0 && deeds[(position() + i) % size()].owner == turn)
+                ahead = i;
+        if (ahead && (current().stock(Item::Barrier) || shop(int(Item::Barrier)))) use(int(Item::Barrier), ahead);
+        if (!usedItem)
+            for (int i = 1; i <= 12; ++i) {
+                const auto id = (position() + i) % size();
+                if (deeds[id].owner >= 0 && deeds[id].owner != turn && rent(id) > 900) {
+                    if (current().stock(Item::Seal) || shop(int(Item::Seal))) use(int(Item::Seal), id);
+                    break;
+                }
+            }
+    }
+    if (difficulty == 2 && turn == 7 && spare(5000) && !usedItem) {
+        for (int i = 0; i < size(); ++i) {
+            const auto& d = deeds[i];
+            if (d.owner >= 0 && d.owner != turn && district(i, turn) && !d.mortgaged && !d.closed &&
+                spare(priceOf(int(Item::Takeover)) + tiles[i].price * (d.level + 1) * 3 / 2)) {
+                if (current().stock(Item::Takeover) || shop(int(Item::Takeover))) use(int(Item::Takeover), i);
                 break;
             }
-            if (city(i) && deeds[i].owner < 0 && tiles[i].price < current().cash) best = n;
         }
-        if (best) use(int(Item::Dice), best);
     }
-    if (current().cash > 5300 && pick(3) == 0) {
+    if (!usedItem && !current().prison && !current().rest && spare(2500) && pick(difficulty == 2 ? 3 : 6) == 0) {
+        int best = 0;
+        Money score = 0;
+        for (int n = 2; n <= 12; ++n) {
+            const int i = (position() + n) % size();
+            if (!city(i) || !spare(priceToBuild(i) + priceOf(0))) continue;
+            const auto& d = deeds[i];
+            const Money benefit = d.owner == turn && d.upgradable() ? rent(i) * (turn == 4 ? 6 : 2)
+                                  : d.owner < 0                     ? tiles[i].rent * (district(i, turn) ? 4 : 1)
+                                                                    : 0;
+            if (benefit > score) {
+                score = benefit;
+                best = n;
+            }
+        }
+        if (best && (current().stock(Item::Dice) || shop(int(Item::Dice)))) use(int(Item::Dice), best);
+    }
+    if (spare(2700) && pick(difficulty == 2 ? 2 : 3) == 0) {
+        constexpr Use favorite[]{Use::Shop,  Use::Factory, Use::Landmark, Use::Shop,
+                                 Use::Hotel, Use::Bank,    Use::Hotel,    Use::Landmark};
         for (int i = 0; i < size(); ++i)
-            if (deeds[i].owner == turn && deeds[i].use == Use::Home && develop(i, 1 + pick(5))) break;
+            if (deeds[i].owner == turn && deeds[i].use == Use::Home) {
+                const auto option =
+                    favorite[turn] == Use::Landmark && !district(i, turn) ? Use::Hotel : favorite[turn];
+                if (develop(i, int(option))) break;
+            }
     }
 }
 } // namespace rich

@@ -16,6 +16,8 @@ static_assert(names.size() == size_t(Cue::Count));
 Sound::Sound(std::filesystem::path assets) : root(std::move(assets)) {
     for (size_t i = 0; i < clips.size(); ++i)
         clips[i] = be::audio::loadClip(root / (std::string(names[i]) + ".wav"));
+    for (Cue id : {Cue::Step, Cue::Arrive, Cue::Build, Cue::Upgrade, Cue::Land, Cue::Train, Cue::Ferry})
+        mono[size_t(id)] = be::audio::mixdown(clips[size_t(id)]);
     levels(6, 8, false);
 }
 
@@ -57,15 +59,26 @@ void Sound::scene(Score next, bool subdued) {
     current = next;
 }
 
+void Sound::position(glm::vec3 location, glm::vec3 line, glm::vec3 actor) {
+    spatial = true;
+    actorPoint = {actor.x, actor.y, actor.z};
+    mix.listener({.position = {location.x, location.y, location.z}, .forward = {-line.x, -line.y, -line.z}});
+}
+
 void Sound::play(Cue id, float gain, float pitch, float delay) {
     if (silent || effectsLevel == 0) return;
     const int priority = id == Cue::Win || id == Cue::Loss || id == Cue::Prize ? 20 : id == Cue::Step ? 0 : 4;
-    mix.play({.clip = &clips.at(size_t(id)),
+    const bool placed = spatial && !mono.at(size_t(id)).samples.empty();
+    mix.play({.clip = placed ? &mono.at(size_t(id)) : &clips.at(size_t(id)),
               .bus = Bus::Effects,
               .gain = gain,
               .pitch = pitch,
               .delay = delay,
-              .priority = priority});
+              .priority = priority,
+              .placed = placed,
+              .position = actorPoint,
+              .near = 6.5f,
+              .far = 34.f});
 }
 
 std::optional<Cue> Sound::eventSound(Event e, int map, Money value) {
@@ -75,6 +88,7 @@ std::optional<Cue> Sound::eventSound(Event e, int map, Money value) {
     case Event::Takeover:
     case Event::Buy: return Cue::Build;
     case Event::AuctionOpened:
+    case Event::Countered:
     case Event::Proposed: return Cue::Open;
     case Event::Accepted:
     case Event::BoughtItem: return Cue::Trade;

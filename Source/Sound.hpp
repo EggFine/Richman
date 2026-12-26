@@ -3,6 +3,7 @@
 #include "Game.hpp"
 #include "Audio/Mixer.hpp"
 #include <array>
+#include <glm/vec3.hpp>
 #include <filesystem>
 #include <optional>
 
@@ -52,6 +53,8 @@ class Sound {
     be::audio::Mixer& mixer() { return mix; }
     void levels(int music, int effects, bool muted);
     void scene(Score score, bool subdued);
+    void position(glm::vec3 listener, glm::vec3 towardListener, glm::vec3 actor);
+    void flat() { spatial = false; }
     void play(Cue, float gain = 1, float pitch = 1, float delay = 0);
     void transition(const Game& before, const Game& after, int seat);
     std::optional<Score> score() const { return current; }
@@ -60,6 +63,9 @@ class Sound {
   private:
     std::filesystem::path root;
     std::array<be::audio::Clip, size_t(Cue::Count)> clips;
+    std::array<be::audio::Clip, size_t(Cue::Count)> mono;
+    be::audio::Vec3 actorPoint{};
+    bool spatial{};
     be::audio::Mixer mix; // Retains references to the clips above.
     std::optional<Score> current;
     be::audio::Sound loop{};

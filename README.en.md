@@ -1,4 +1,4 @@
-# Richman 8.2
+# Richman 8.3
 
 [![Windows build](https://github.com/EggFine/Richman/actions/workflows/desktop.yml/badge.svg?branch=main)](https://github.com/EggFine/Richman/actions/workflows/desktop.yml)
 [简体中文](README.md)
@@ -9,7 +9,18 @@ A property trading board game built with [bEngine](https://github.com/EggFine/bE
 
 [Release notes and SHA-256 checksum](https://github.com/EggFine/Richman/releases/latest) | [Play the legacy web edition](https://eggfine.github.io/Richman/) | [Web source](Web/)
 
-![Richman main menu](Docs/Menu.png)
+![Playable city board](Docs/City.png)
+
+## Play in 3D
+
+New games start in 3D by default. Press **C** during a match or replay to switch between the 3D city and the classic 2D board. Every client has its own camera. The host determines the roll before the animation, so switching views preserves the dice, movement and finances.
+
+Left-drag to orbit, right-drag to pan and scroll to zoom. Click a plot and its floating label to open details. **X** toggles follow mode, **Home** resets the camera, and **W** cycles through automatic daylight, noon, night, rain and snow. Buy, upgrade, bid or trade without leaving the city.
+
+| Dice tray | Follow camera |
+| --- | --- |
+| ![Dice](Docs/CityDice.png) | ![Moving](Docs/CityDrive.png) |
+| ![Grand Tour](Docs/CityRail.png) | ![Island Hop](Docs/CityIsland.png) |
 
 ## Play
 
@@ -39,15 +50,15 @@ New games default to Business with seat abilities. Cycle the mode above the map 
 | --- | --- | --- | --- |
 | ![Auction](Docs/Auction.png) | ![Trade](Docs/Deal.png) | ![Shop](Docs/Shop.png) | ![Development](Docs/Business.png) |
 
-Press **C** to inspect your board as a 3D city. Drag or use the arrow keys to rotate, scroll to zoom, and click a plot to inspect the deed. Switch between day and night. Return to the board to take your turn.
+Business mode offers three AI difficulty levels. Each seat has different priorities for investment, bidding, items and development. On Normal and Expert, opponents estimate rent risk and can initiate trades. The recipient may make one cash counteroffer. Only the original proposer can accept the revised terms.
 
-![Miniature city](Docs/City.png)
+Save formats 1 through 4 are supported. The game writes version 5. Back up your progress before switching back to an earlier release.
 
 Press **V** to replay your solo game or **J** at the main menu after leaving a LAN game. Press Space to pause, drag the timeline to seek, step with the arrows, change speed with F, and return with Esc. Viewing recorded states leaves your live match intact. LAN recordings contain only public snapshots.
 
 ## LAN
 
-Use the same 8.2 build on a trusted LAN. Press **N**, pick a map and rules, choose 2 to 8 seats and optionally set a numeric PIN. Find advertised rooms on UDP 28464 or enter the host IPv4 address on TCP 28463. Traffic is unencrypted. At least two players are needed to start. The AI fills empty seats. Up to eight additional spectators can watch without taking a seat.
+Use the same 8.3 build on a trusted LAN. Press **N**, pick a map and rules, choose 2 to 8 seats and optionally set a numeric PIN. Find advertised rooms on UDP 28464 or enter the host IPv4 address on TCP 28463. Traffic is unencrypted. At least two players are needed to start. The AI fills empty seats. Up to eight additional spectators can watch without taking a seat.
 
 The host handles rolls, timing and settlement. Sealed bids, trade responses and rent protection have a 45-second limit online. AI takes over disconnected seats. Use Rejoin in the same game process while the host and match are still active. Closing the host ends the match. LAN play leaves solo saves intact.
 
@@ -60,6 +71,7 @@ The menu and each board have their own looping instrumental score. Thirty cues c
 | Action | Key |
 | --- | --- |
 | Roll, confirm, continue or skip a wait | Space or Enter |
+| Switch boards / follow / reset / weather | C / X / Home / W |
 | Pass on a property / use a jail pass | P / K |
 | Stocks / assets / lottery | S / A / L |
 | History / standings | H / Tab |
@@ -85,9 +97,11 @@ ctest --preset release
 cmake --install out/build/release --prefix out/Richman-win64
 ```
 
-CMake fetches [bEngine at `d4b2275`](https://github.com/EggFine/bEngine/commit/d4b2275564039f6473f0b85911006fe24d3b42e4). Set `-DBENGINE_ROOT=D:/path/to/bEngine` to use a local checkout. The game uses the mixed 2D and 3D canvas. Its [models](Source/Models.cpp) use an optional D3D11 pass with a CPU fallback. No Vulkan SDK is required. [Playback](Source/Playback.cpp) and [LAN](Source/Lan.cpp) integrate the engine’s timeline, replay and network modules.
+CMake fetches [bEngine at `0e17f04`](https://github.com/EggFine/bEngine/commit/0e17f04d45a53df9cdc5548aa4293fa9624ca49a). Set `-DBENGINE_ROOT=D:/path/to/bEngine` to use a local checkout. The game uses the mixed 2D and 3D canvas. Its [models](Source/Models.cpp) use an optional D3D11 pass with a CPU fallback. No Vulkan SDK is required. The [camera director](Source/Director.cpp) uses `bEngine::Scene3D` for tracking, projection and picking. The [floatplane](Assets/Skyliner.gltf) is an original low-poly model for this project, covered by the [repository license](LICENSE). [Playback](Source/Playback.cpp) and [LAN](Source/Lan.cpp) integrate the engine’s timeline, replay and network modules.
 
 The [desktop workflow](.github/workflows/desktop.yml) builds, tests and launches the packaged game. A version tag publishes the verified ZIP and checksum to GitHub Releases.
+
+Run `TableTests.exe --campaign` for end-to-end city matches or `TableTests.exe out/city --city-reel` to record a 30 fps demonstration with stereo audio. The package check launches the menu and city from the extracted ZIP.
 
 ## Credits and licenses
 

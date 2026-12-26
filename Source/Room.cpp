@@ -13,6 +13,10 @@ std::string Table::name(int i) const {
 }
 
 void Table::resetView() {
+    director.reset();
+    cityClock = 0;
+    buildTime = 1;
+    buildPlot = -1;
     burst = landTime = turnTime = elapsed = flash = decisionTime = 0;
     restartClock();
     if (g.phase == Phase::Auction) bidAmount = g.reserve();
@@ -45,7 +49,7 @@ void Table::discovery(float seconds) {
         if (!beacon) beacon = std::make_unique<be::net::Beacon>();
         announcement -= seconds;
         if (announcement <= 0) {
-            beacon->announce(gamePort + 1, "RICHMAN/82");
+            beacon->announce(gamePort + 1, "RICHMAN/83");
             announcement = 1;
         }
         return;
@@ -63,7 +67,7 @@ void Table::discovery(float seconds) {
     for (int j = 0; j < 10; ++j) {
         auto a = beacon->receive();
         if (!a) break;
-        if (a->message == "RICHMAN/82" && rooms.size() < 32 &&
+        if (a->message == "RICHMAN/83" && rooms.size() < 32 &&
             std::ranges::find(rooms, a->address) == rooms.end())
             rooms.push_back(a->address);
     }
@@ -139,7 +143,7 @@ void Table::roomAction(Action action, int value) {
         }
         break;
     case Host:
-        if (idle && lan.host(route, seats, sprint, preferredPort, mode > 0, mode == 2, pin)) {
+        if (idle && lan.host(route, seats, sprint, preferredPort, mode > 0, mode == 2, pin, challenge)) {
             address = Lan::address();
             lan.layout(blueprint);
         }
@@ -222,7 +226,9 @@ void Table::roomView() {
     if (idle) {
         text(tr("选择地图", "Map"), 281, 183, 21, grey, 0);
         button({460, 159, 205, 41}, tr("编辑地图", "Edit board"), EditBoard, white, true, 0, 17);
-        button({681, 159, 438, 41},
+        const Label levels[]{{"AI 轻松", "Easy AI"}, {"AI 标准", "Normal AI"}, {"AI 挑战", "Expert AI"}};
+        button({971, 159, 147, 41}, levels[challenge](g.english), Difficulty, ice, mode != 0, 0, 17);
+        button({681, 159, 278, 41},
                mode == 2   ? tr("经营模式 + 角色特性", "Business + abilities")
                : mode == 1 ? tr("经营模式    无特性", "Business without abilities")
                            : tr("原版规则    无拍卖和道具", "Original rules"),
@@ -256,7 +262,10 @@ void Table::roomView() {
                Race, white, true, 0, 19);
         if (single) {
             button({484, 527, 432, 65}, tr("开始游戏", "Start game"), Local, gold);
-            text(tr("其他席位将由电脑控制", "The computer controls the other seats."), 700, 630, 18, grey);
+            button({484, 617, 432, 48},
+                   preferCity ? tr("开局视角    3D 城市", "Start in 3D city")
+                              : tr("开局视角    2D 棋盘", "Start in 2D board"),
+                   ViewChoice, ice, true, 0, 18);
             return;
         }
         if (!atTitle)

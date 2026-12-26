@@ -11,9 +11,11 @@
 namespace rich {
 bool applyOrder(Game& game, int seat, Order order) {
     if (seat < 0 || seat >= game.count() || game.players[seat].bot || game.players[seat].out) return false;
-    if (order.type == Move::Bid || order.type == Move::Answer || order.type == Move::Defend) {
+    if (order.type == Move::Bid || order.type == Move::Answer || order.type == Move::Counter ||
+        order.type == Move::Defend) {
         if (order.decision != game.decision) return false;
         if (order.type == Move::Bid) return game.bid(seat, order.quantity);
+        if (order.type == Move::Counter) return game.counter(seat, order.quantity);
         if (order.type == Move::Answer)
             return (order.index == 0 || order.index == 1) && game.respond(seat, order.index == 1);
         return game.defend(seat, order.index);
@@ -22,6 +24,7 @@ bool applyOrder(Game& game, int seat, Order order) {
     switch (order.type) {
     case Move::Bid:
     case Move::Answer:
+    case Move::Counter:
     case Move::Defend: return false;
     case Move::Propose:
         return game.propose({order.index, order.numbers[0], order.numbers[1], order.quantity, order.numbers[2]});
@@ -47,7 +50,7 @@ namespace {
 using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
 constexpr size_t maxPayload = 512 * 1024 + 256;
-constexpr auto hello = "RICHMAN/82";
+constexpr auto hello = "RICHMAN/83";
 std::string token() {
     std::random_device rd;
     std::string s;
@@ -86,6 +89,7 @@ struct Lan::Impl {
     Status status = Status::Offline;
     Error error = Error::None;
     bool host{}, sprint{}, advanced{}, skills{}, viewer{};
+    int difficulty = 1;
     int seat{}, map{}, cap = 8, connected = 1, observers{};
     unsigned short port = gamePort;
     uint64_t revision{};
@@ -180,7 +184,7 @@ struct Lan::Impl {
             Order o;
             auto& n = o.numbers;
             if (op != 'C' || !(in >> id >> type >> o.index >> o.quantity >> n[0] >> n[1] >> n[2] >> o.decision) ||
-                type < 0 || type > int(Move::Develop)) {
+                type < 0 || type > int(Move::Counter)) {
                 p.channel->close();
                 return false;
             }
@@ -283,7 +287,7 @@ void Lan::leave() {
     impl->cached = saved;
 }
 bool Lan::host(int map, int capacity, bool sprint, unsigned short port, bool advanced, bool skills,
-               std::string code) {
+               std::string code, int difficulty) {
     leave();
     auto& l = *impl;
     if (capacity < 2 || capacity > maxPlayers || map < 0 || map >= int(std::size(maps)) || !validPin(code)) {
@@ -300,6 +304,7 @@ bool Lan::host(int map, int capacity, bool sprint, unsigned short port, bool adv
     l.map = map;
     l.cap = capacity;
     l.sprint = sprint;
+    l.difficulty = std::clamp(difficulty, 0, 2);
     l.advanced = advanced;
     l.skills = skills;
     l.pin = code.empty() ? "-" : code;
@@ -349,6 +354,7 @@ bool Lan::start(Game& game, std::uint32_t seed) {
     auto& l = *impl;
     if (l.status != Status::Lobby || !l.host || l.connected < 2) return false;
     Game fresh(seed, l.map, l.cap, l.connected, l.sprint, l.advanced, l.skills);
+    fresh.difficulty = l.difficulty;
     if (!l.layout.empty() && !fresh.setLayout(l.layout)) return false;
     fresh.english = game.english;
     fresh.muted = game.muted;
@@ -367,7 +373,9 @@ bool Lan::sendOrder(Game& game, Order order) {
     if (status() == Status::Offline) return applyOrder(game, 0, order);
     if (status() != Status::Playing || watching()) return false;
     if (owner()) return applyOrder(game, seat(), order);
-    if (game.turn != seat() && order.type != Move::Bid && order.type != Move::Answer) return false;
+    if (game.turn != seat() && order.type != Move::Bid && order.type != Move::Answer &&
+        order.type != Move::Counter)
+        return false;
     std::ostringstream msg;
     msg << "C " << impl->revision << ' ' << int(order.type) << ' ' << order.index << ' ' << order.quantity;
     for (int n : order.numbers) msg << ' ' << n;

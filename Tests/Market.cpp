@@ -145,6 +145,47 @@ void economy() {
     g.guided = 13;
     CHECK(!Game::load(g.save()));
 }
+void decisions() {
+    Game g(71, 0, 3, 3, true, true, true);
+    g.deeds[5] = {1, 0};
+    CHECK(g.propose({1, -1, 5, 1300}));
+    const auto original = g.decision;
+    CHECK(!g.counter(0, 100) && !g.counter(2, 100) && !g.counter(1, 1000000));
+    CHECK(applyOrder(g, 1, {Move::Counter, 0, 200, {}, original}));
+    CHECK(g.countered && g.responding() == 0 && !g.counter(1, 50) && !g.respond(1, true));
+    CHECK(!applyOrder(g, 0, {Move::Answer, 1, 0, {}, original}));
+    restored(g);
+    CHECK(g.respond(0, true) && g.current().cash == 13500 && g.players[1].cash == 16500);
+    Game ai(13, 0, 3, 1, true, true, true);
+    ai.deeds[5] = {1, 0};
+    CHECK(ai.propose({1, -1, 5, 1400}));
+    ai.advance();
+    CHECK(ai.countered && ai.deal.cash == 1650 && !ai.automatic());
+    restored(ai);
+    CHECK(ai.respond(0, true));
+    ai.difficulty = 2;
+    ai.turn = 1;
+    ai.day = 5;
+    ai.offered = false;
+    ai.deeds[3] = {1, 0};
+    ai.advance();
+    CHECK(ai.phase == Phase::Deal && ai.responding() == 0 && ai.deal.want == 5);
+    restored(ai);
+    CHECK(ai.counter(0, 100));
+    CHECK(ai.automatic());
+    ai.advance();
+    CHECK(ai.phase == Phase::Trading && ai.deeds[5].owner == 1);
+    const auto risk = ai.riskReserve(2);
+    ai.deeds[6] = {0, 5};
+    CHECK(ai.riskReserve(2) > risk);
+    auto data = Game(17, 0, 3, 1, false, true, true).save();
+    data[8] = '4';
+    auto tail = data.find("-1 -1 -1 0 0 0 1\n");
+    CHECK(tail != std::string::npos);
+    data.replace(tail, std::string_view("-1 -1 -1 0 0 0 1\n").size(), "-1 -1 -1 0 0\n");
+    auto old = Game::load(data);
+    CHECK(old && old->advanced && old->skills && old->difficulty == 1);
+}
 void seasons() {
     for (unsigned seed = 1; seed <= 9; ++seed) {
         Game g(seed, seed % 3, 2 + int(seed % 7), 1, true, true, true);
@@ -161,6 +202,7 @@ void seasons() {
                 break;
             case Phase::Offer: CHECK(g.choose(g.day % 2 == 0 && g.canBuy())); break;
             case Phase::Auction: CHECK(g.bid(0, g.day % 2 == 0 ? 0 : g.reserve())); break;
+            case Phase::Deal: CHECK(g.respond(g.responding(), false)); break;
             case Phase::Card: CHECK(g.flip()); break;
             case Phase::Lottery: CHECK(g.closeLottery()); break;
             case Phase::Defense: g.expire(); break;
@@ -178,6 +220,7 @@ int main() try {
     barter();
     tools();
     economy();
+    decisions();
     seasons();
     return 0;
 } catch (const std::exception& e) {

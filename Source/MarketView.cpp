@@ -12,9 +12,9 @@ void Table::controls() {
     const bool active = mine() && g.phase == Phase::Ready;
     const auto& p = g.players[self()];
     const bool management = g.advanced;
-    const std::string label[]{tr("道具", "Items"), tr("交易", "Deal"), tr("经营", "Develop"), tr("城市", "City"),
-                              online() ? (smart ? tr("全程", "Full") : tr("简看", "Brief"))
-                                       : tr("回放", "Replay")};
+    const std::string label[]{
+        tr("道具", "Items"), tr("交易", "Deal"), tr("经营", "Develop"), tr("3D 城市", "3D city"),
+        online() ? (smart ? tr("全程", "Full") : tr("简看", "Brief")) : tr("回放", "Replay")};
     const int icons[]{TicketIcon, Coin, House, Car, SpeedIcon};
     const Action actions[]{Store, Barter, Develop, CityView, online() ? SmartView : Replay};
     const int first = management ? 0 : 3;
@@ -104,14 +104,17 @@ void Table::marketAction(Action a, int v) {
     case Barter: openMarket(Page::Negotiation); break;
     case Develop: openMarket(Page::Business); break;
     case ReadNews: show(Page::Bulletin); break;
-    case CityView:
-        focusCity = -1;
-        show(Page::City);
+    case CityView: toggleCity(); break;
+    case CityPlot: cityFocus(v); break;
+    case FollowCity:
+        director.follow = !director.follow;
+        director.selected = -1;
+        if (!director.follow) director.rig.goal = director.rig.current;
         break;
-    case CityPlot: focusCity = v; break;
-    case Daylight: dusk = !dusk; break;
-    case RotateCity: yawGoal += v * .27f; break;
-    case CityZoom: zoomGoal = std::clamp(zoomGoal + .12f * v, .65f, 1.6f); break;
+    case OrbitHome: director.reset(); break;
+    case Daylight: director.weather = Conditions((int(director.weather) + 1) % 5); break;
+    case RotateCity: director.rig.goal.yaw += v * .32f; break;
+    case CityZoom: director.zoom(v > 0 ? 1.19f : 1 / 1.19f); break;
     case BidValue:
         bidAmount = std::clamp<Money>(v == 0   ? g.reserve()
                                       : v == 1 ? g.tiles[g.position()].price
@@ -120,6 +123,12 @@ void Table::marketAction(Action a, int v) {
                                       g.reserve(), std::max(g.reserve(), g.players[self()].cash));
         break;
     case AuctionBid: submit({Move::Bid, 0, v ? std::max(bidAmount, g.reserve()) : 0}); break;
+    case ViewChoice:
+        preferCity = !preferCity;
+        saveView();
+        break;
+    case Difficulty: challenge = (challenge + 1) % 3; break;
+    case Counter: submit({Move::Counter, 0, v}); break;
     case Respond: submit({Move::Answer, v}); break;
     case DefenseChoice: submit({Move::Defend, v}); break;
     case ChoosePeer:
@@ -357,13 +366,26 @@ void Table::dealView() {
         button({433, 708, 534, 70}, tr("发送提案  每回合一次", "Send offer  (once per turn)"), SendDeal, gold,
                g.validDeal(offer), 0, 23);
     } else {
-        const bool bot = g.players[peer].bot;
-        text(name(peer) + tr(" 正在评估这份提案", " is reviewing the offer"), 700, 596, 23, ink);
-        if (!observer() && self() == peer && !bot) {
-            button({382, 682, 292, 76}, tr("拒绝", "Decline"), Respond, ice);
-            button({712, 682, 292, 76}, tr("接受交易", "Accept"), Respond, gold, true, 1);
+        const int responder = g.responding();
+        const bool bot = g.players[responder].bot;
+        text(g.countered
+                 ? name(peer) + tr(" 要求增加补偿，请确认新金额", " requests more. Review the revised offer.")
+                 : name(responder) + tr(" 正在评估这份提案", " is reviewing the offer"),
+             700, 584, 22, ink, .5f, 860);
+        if (!observer() && self() == responder && !bot) {
+            if (!g.countered) {
+                for (int v : {100, 500}) {
+                    auto adjusted = g.deal;
+                    adjusted.cash += v;
+                    button({v == 100 ? 390.f : 712.f, 615, 299, 47}, tr("还价  多收 ", "Ask for ") + cash(v),
+                           Counter, white, g.validDeal(adjusted), v, 18);
+                }
+            }
+            button({382, 692, 292, 65}, tr("拒绝", "Decline"), Respond, ice);
+            button({712, 692, 292, 65}, tr("接受交易", "Accept"), Respond, gold, true, 1);
         } else {
-            if (mine()) button({385, 682, 289, 70}, tr("撤回提案", "Withdraw"), Respond, ice);
+            if (!observer() && self() == (g.countered ? peer : g.turn))
+                button({385, 682, 289, 70}, tr("撤回提案", "Withdraw"), Respond, ice);
             if (bot && manual() && (!online() || lan.owner()))
                 button({712, 682, 292, 70}, tr("继续", "Continue"), Proceed);
         }

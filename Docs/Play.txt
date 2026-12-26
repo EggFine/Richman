@@ -1,4 +1,4 @@
-大富翁 RICHMAN 8.2
+大富翁 RICHMAN 8.3
 Windows x64
 
 请先完整解压，再双击 Richman.exe。请把 Assets 和 Licenses 文件夹留在程序旁边。
@@ -6,21 +6,27 @@ Windows x64
 单人游戏
 从主菜单选择“开始游戏”，选择地图、人数和赛制，其余席位由 AI 补齐。进度保存在 %APPDATA%\bEngine\Richman\game.sav，下次启动可选择“继续游戏”。
 
+3D 城市棋盘
+新局默认启用 3D，也可以在单人开局时选择 2D。游戏中按 C 切换视角，同一局的行动者、骰点和资产保持不变。掷骰、购地、升级和拍卖在两个视角都可操作。
+左键拖动旋转，右键拖动平移，滚轮缩放。点地块，再点浮出的标签查看详情。
+X 切换跟随与自由镜头，Home 复位。W 依次切换自动昼夜、晴天、夜景、阵雨、飘雪。
+方向键左右旋转，上下缩放。回放时左右键仍用于逐步定位。
+3D 界面下方显示行动者、当前操作和可用按钮。空间音效随镜头和行动者位置变化。
+
 经营模式
-新局默认打开角色特性。开局页顶部的按钮可切换到无特性经营模式或原版规则。「编辑地图」可交换城市位置，每条路线单独保存，房主的布局会同步到所有客户端。
+新局默认打开角色特性。开局页可选 AI 轻松、标准或挑战。电脑会根据角色偏好出价和经营，也可能主动发起交易。开局页顶部的按钮可切换到无特性经营模式或原版规则。「编辑地图」可交换城市位置，每条路线单独保存，房主的布局会同步到所有客户端。
 放弃购买无主地时启动密封拍卖。底价为地价的 60%，每人一次，价高者得。同价从下一席按行动顺序优先。
-掷骰前按 T 发交易提案。选择对手和双方地产，正数付给对方，负数向对方收款，也可加一件道具。每回合一次。
+掷骰前按 T 发交易提案。选择对手和双方地产，正数付给对方，负数向对方收款，也可加一件道具。每回合一次。对方可还价一次，等待发起人确认。
 按 B 进道具商店。遥控骰可定 2 至 12 步，路障截停首位经过的对手。收租时可选折租或免租。
 按 D 改造地产。商场赚营业额，酒店提高租金，银行和工厂每日产生收入。连片经营可提高租金，地标可进一步增加收益。
 每五天更新市况，点棋盘上方的快报查看详情。Tab 显示排行和角色特性。
 
 局域网联机
-所有玩家运行同一版本，在可信局域网内按 N 打开房间界面。房主选择 2 至 8 个总席位，可设置最多 8 位的数字房间码。其他玩家可点发现房间或输入房主 IPv4 加入，也可旁观。使用 TCP 28463 直连，UDP 28464 广播发现。等朋友都加入后再开局，空位由 AI 补齐。掉线后由 AI 接手，游戏进程仍在且本局未结束时可以重连原座位。联机竞价、交易回应和租金减免各限 45 秒。房主退出则联机结束。联机不覆盖单机存档。
+所有玩家运行相同的 8.3 版本，在可信局域网内按 N 打开房间界面。房主选择 2 至 8 个总席位，可设置最多 8 位的数字房间码。其他玩家可点发现房间或输入房主 IPv4 加入，也可旁观。使用 TCP 28463 直连，UDP 28464 广播发现。等朋友都加入后再开局，空位由 AI 补齐。掉线后由 AI 接手，游戏进程仍在且本局未结束时可以重连原座位。联机竞价、交易回应和租金减免各限 45 秒。房主退出则联机结束。联机不覆盖单机存档。
 
 操作
 空格或 Enter 掷骰、继续、确认。按 P 放弃买地，K 使用出狱卡。
 S 股票，A 资产，L 彩票，Tab 排行，H 记录。
-C 打开 3D 城市，拖动或按左右方向键旋转，滚轮缩放，点击地块查看详情。
 V 看单机回放，退出房间后在主菜单按 J 看联机回放。播放时按空格暂停，拖动进度条或用方向键定位，F 切换倍速，Esc 退出。
 I 切换 AI 简看。F 切换舒缓、常规、快速、单步。联机时由房主控制节奏。
 G 切换中英文，M 切换总静音，F11 切换全屏，Esc 返回或打开设置。
@@ -38,5 +44,6 @@ Wait for everyone before starting. AI fills empty seats and takes over disconnec
 Use Find LAN rooms (UDP 28464), enter the optional PIN and join or spectate. Rejoin a disconnected seat in the same game process. The match ends when the host leaves.
 New games use Business mode with seat abilities. Choose original rules in setup to disable it.
 Pass on an unowned property for a sealed auction. Press B for items, T to propose trades, D to redevelop a property, Tab for standings and abilities, and I to speed up routine AI actions.
-C opens a 3D view. Drag to rotate and scroll to zoom. Click a property to inspect it.
+Play the entire game on either board. C switches between 3D and 2D. Drag to rotate, right-drag to pan, scroll to zoom. Click a property and its label for details. X toggles follow, Home resets the camera and W changes weather.
+Business mode offers three AI difficulty levels. Opponents can initiate trades and make one cash counteroffer. Use the same 8.3 build on all computers.
 V replays solo progress. J opens the last LAN recording from the menu. Space pauses, arrows step, F changes replay speed, and Esc returns to live play.

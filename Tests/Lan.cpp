@@ -49,7 +49,7 @@ struct Station {
 void marketSession() {
     Station host, a, b, spectator, wrongPin;
     constexpr auto address = "127.0.0.1";
-    CHECK(host.net.host(0, 3, false, 0, true, true, "3456"));
+    CHECK(host.net.host(0, 3, false, 0, true, true, "3456", 2));
     auto layout = host.game.layout;
     std::swap(layout[1], layout[3]);
     host.net.layout(layout);
@@ -101,9 +101,14 @@ void marketSession() {
     host.net.publish(g);
     wait([&] { return a.game.phase == Phase::Deal; });
     CHECK(!applyOrder(g, second, {Move::Answer, 1, 0, {}, g.decision}));
-    a.net.sendOrder(a.game, {Move::Answer, 1, 0, {}, g.decision});
+    CHECK(b.game.difficulty == 2);
+    a.net.sendOrder(a.game, {Move::Counter, 0, 100, {}, g.decision});
+    wait([&] { return g.countered && a.game.countered && b.game.countered && spectator.game.countered; });
+    CHECK(g.responding() == 0 && g.deal.cash == 1900 && g.current().cash == 15000);
+    CHECK(host.net.sendOrder(g, {Move::Answer, 1, 0, {}, g.decision}));
+    host.net.publish(g);
     wait([&] { return a.game.deeds[5].owner == 0 && b.game.deeds[5].owner == 0; });
-    CHECK(g.players[buyer].cash == 15450 && g.current().cash == 13200);
+    CHECK(g.players[buyer].cash == 15550 && g.current().cash == 13100);
     a.net.leave();
     wait([&] { return g.players[buyer].bot && b.game.players[buyer].bot; });
     CHECK(a.net.canReturn() && a.net.reconnect());

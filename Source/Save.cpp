@@ -5,7 +5,7 @@
 namespace rich {
 std::string Game::save(bool network) const {
     std::ostringstream out;
-    out << "RICHMAN 4 " << (network ? std::minstd_rand(1) : random) << ' ' << map << ' ' << count() << ' ' << race
+    out << "RICHMAN 5 " << (network ? std::minstd_rand(1) : random) << ' ' << map << ' ' << count() << ' ' << race
         << ' ' << fund << ' ' << champion << '\n'
         << turn << ' ' << day << ' ' << untilDraw << ' ' << jackpot << ' ' << int(phase) << ' ' << dice[0] << ' '
         << dice[1] << ' ' << steps << ' ' << card << ' ' << target << ' ' << english << ' ' << muted << ' '
@@ -37,7 +37,8 @@ std::string Game::save(bool network) const {
         out << barriers[i] << ' ' << int(deeds[i].use) << ' ' << deeds[i].closed << '\n';
     for (auto b : auction.bids) out << (network && b >= 0 && phase == Phase::Auction ? sealed : b) << ' ';
     out << '\n'
-        << deal.peer << ' ' << deal.give << ' ' << deal.want << ' ' << deal.cash << ' ' << deal.item << '\n';
+        << deal.peer << ' ' << deal.give << ' ' << deal.want << ' ' << deal.cash << ' ' << deal.item << ' '
+        << countered << ' ' << difficulty << '\n';
     out << log.size() << '\n';
     for (const auto& e : log)
         out << e.day << ' ' << e.player << ' ' << int(e.type) << ' ' << e.index << ' ' << e.amount << '\n';
@@ -52,7 +53,7 @@ std::optional<Game> Game::load(std::string_view data, bool publicState) {
     std::string tag;
     int version, stage, speed;
     std::uint64_t state;
-    if (!(in >> tag >> version >> state) || tag != "RICHMAN" || (version < 1 || version > 4) ||
+    if (!(in >> tag >> version >> state) || tag != "RICHMAN" || (version < 1 || version > 5) ||
         state < std::minstd_rand::min() || state > std::minstd_rand::max())
         return {};
     if (version >= 2) {
@@ -153,7 +154,10 @@ std::optional<Game> Game::load(std::string_view data, bool publicState) {
         for (auto& b : g.auction.bids)
             if (!(in >> b)) return {};
         auto& t = g.deal;
-        if (!(in >> t.peer >> t.give >> t.want >> t.cash >> t.item) || !g.validExpansion(publicState)) return {};
+        if (!(in >> t.peer >> t.give >> t.want >> t.cash >> t.item)) return {};
+        if (version >= 5 && (!(in >> g.countered >> g.difficulty) || g.difficulty < 0 || g.difficulty > 2))
+            return {};
+        if (!g.validExpansion(publicState)) return {};
     }
     // A restored decision must actually have a way forward.
     const Kind here = g.tiles[g.position()].kind;
@@ -176,8 +180,8 @@ std::optional<Game> Game::load(std::string_view data, bool publicState) {
     g.log.resize(count);
     for (auto& e : g.log) {
         int type;
-        if (!(in >> e.day >> e.player >> type >> e.index >> e.amount) || type < 0 || type > int(Event::Perk) ||
-            e.day < 1 || e.day > g.day || e.player < 0 || e.player >= g.count() ||
+        if (!(in >> e.day >> e.player >> type >> e.index >> e.amount) || type < 0 ||
+            type > int(Event::Countered) || e.day < 1 || e.day > g.day || e.player < 0 || e.player >= g.count() ||
             e.amount < -1'000'000'000'000 || e.amount > 100'000'000'000'000'000)
             return {};
         e.type = Event(type);
@@ -185,8 +189,8 @@ std::optional<Game> Game::load(std::string_view data, bool publicState) {
                               ? int(deck.size())
                               : (e.type == Event::StockBuy || e.type == Event::StockSell ? stocks : g.size());
         if (e.index < 0 || e.index >= limit) return {};
-        if ((e.type == Event::Limit || e.type == Event::Proposed || e.type == Event::Accepted ||
-             e.type == Event::Declined) &&
+        if ((e.type == Event::Countered || e.type == Event::Limit || e.type == Event::Proposed ||
+             e.type == Event::Accepted || e.type == Event::Declined) &&
             e.index >= g.count())
             return {};
         if (e.type == Event::News && e.index >= int(std::size(headlines))) return {};
@@ -207,8 +211,8 @@ bool Game::validExpansion(bool publicState) const {
         (!advanced && (skills || offered || usedItem || zoned || news || guided || phase >= Phase::Auction)))
         return false;
     if (phase == Phase::Deal) {
-        if (!offered || !validDeal(deal) || current().bot) return false;
-    } else if (deal.peer != -1 || deal.give != -1 || deal.want != -1 || deal.cash || deal.item)
+        if (!offered || !validDeal(deal)) return false;
+    } else if (countered || deal.peer != -1 || deal.give != -1 || deal.want != -1 || deal.cash || deal.item)
         return false;
     if (phase == Phase::Defense) {
         const auto& d = deeds[position()];

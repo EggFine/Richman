@@ -1,4 +1,6 @@
 #include "Models.hpp"
+#include "Renderer/Daylight.hpp"
+#include "Platform/Paths.hpp"
 
 #include <glm/ext/matrix_clip_space.hpp>
 #include <glm/ext/matrix_transform.hpp>
@@ -502,8 +504,7 @@ void Models::roll(be::Renderer2D& r, Dice face, float phase, float time) {
     rolling = spin;
 }
 
-std::array<be::Point2D, 40> Models::city(be::Renderer2D& r, const Game& g, be::Rect2D scene, float angle,
-                                         float scale, float clock, bool dusk) {
+void Models::city(be::Renderer2D& r, const Game& g, const CityFrame& f) {
     // Build a raised, landscaped island once. The ring and its occupants are instances.
     if (islandBase.vertices.empty()) {
         Sculpt s;
@@ -569,107 +570,381 @@ std::array<be::Point2D, 40> Models::city(be::Renderer2D& r, const Game& g, be::R
         Sculpt slab;
         slab.block({0, .045f, 0}, {1, .09f, .85f}, milk, .08f);
         lot = std::move(slab.mesh);
-        Sculpt sign;
-        sign.drum({0, 0, 0}, .52f, .14f, milk, mat3(1), 16);
-        marker = std::move(sign.mesh);
+        Sculpt markerMesh;
+        markerMesh.drum({0, 0, 0}, .52f, .14f, milk, mat3(1), 16);
+        marker = std::move(markerMesh.mesh);
+        Sculpt table;
+        table.block({0, -.29f, 0}, {4.41f, .215f, 2.19f}, 0x112a4b, .19f);
+        table.block({0, -.116f, 0}, {4.33f, .104f, 2.12f}, 0xffbd3d, .10f);
+        table.block({0, -.032f, 0}, {4.21f, .04f, 1.99f}, 0x126b71);
+        for (float sign : {-1.f, 1.f}) {
+            table.block({0, .07f, sign * 2.095f}, {4.23f, .132f, .093f}, 0x153655, .079f);
+            table.block({sign * 4.307f, .08f, 0}, {.09f, .14f, 2.051f}, 0x153655, .09f);
+            for (float z : {-1.93f, 1.93f}) table.drum({sign * 4.146f, .151f, z}, .231f, .24f, gold, mat3(1), 16);
+        }
+        tray = std::move(table.mesh);
+        // A different skyline anchor for each route.
+        Sculpt pearl;
+        pearl.drum({0, .09f, 0}, .796f, .18f, cream);
+        for (int j = 0; j < 3; ++j) {
+            const mat3 rot(ry(tau * j / 3));
+            pearl.drum(rot * vec3(.385f, .65f, 0), .075f, 1.318f, cream, rot * mat3(rz(.42f)), 12);
+            pearl.drum(rot * vec3(.132f, 1.86f, 0), .068f, 1.72f, 0xdbeeff, mat3(1), 12);
+        }
+        for (int j = 0; j < 2; ++j) {
+            const float y = j ? 2.65f : 1.19f, radius = j ? .37f : .54f;
+            pearl.ball({0, y, 0}, vec3(radius), 0xe62c69, 0, 16);
+            pearl.drum({0, y, 0}, radius + .019f, .155f, 0x163959);
+            pearl.drum({0, y + .076f, 0}, radius + .029f, .048f, gold);
+        }
+        pearl.drum({0, 3.24f, 0}, .06f, .83f, cream);
+        pearl.ball({0, 3.41f, 0}, vec3(.136f), 0xee3964, 0, 9);
+        landmarks[0] = std::move(pearl.mesh);
+        Sculpt station;
+        station.block({0, .42f, 0}, {1.91f, .416f, .666f}, cream, .086f);
+        for (int j = -5; j <= 5; ++j)
+            for (float z : {-.667f, .667f})
+                station.block({j * .31f, .42f, z}, {.128f, .281f, .029f}, j % 2 ? 0x386ea6 : 0x19adc9);
+        station.block({0, .951f, 0}, {2.05f, .134f, .86f}, 0x1c4e98, .108f);
+        for (int j = -1; j <= 1; ++j)
+            station.drum({j * 1.28f, .833f, 0}, .576f, 1.56f, 0x54c6df, mat3(rx(pi * .5f)), 16);
+        station.block({0, 1.126f, 0}, {.43f, 1.11f, .48f}, 0xfbcc78);
+        station.block({0, 2.246f, 0}, {.514f, .09f, .574f}, 0x24385e);
+        station.drum({0, 1.853f, .501f}, .308f, .085f, milk, mat3(rx(pi / 2)));
+        station.block({.063f, 1.933f, .558f}, {.037f, .131f, .016f}, black, .01f, mat3(rz(-.5f)));
+        station.block({-.067f, 1.84f, .558f}, {.106f, .033f, .016f}, black);
+        landmarks[1] = std::move(station.mesh);
+        Sculpt lighthouse;
+        lighthouse.drum({0, .177f, 0}, .916f, .34f, 0xf4d293);
+        for (int j = 0; j < 5; ++j)
+            lighthouse.drum({0, .54f + j * .37f, 0}, .548f - j * .043f, .395f, j % 2 ? milk : 0xec382b);
+        lighthouse.drum({0, 2.282f, 0}, .563f, .147f, 0x1d4368);
+        lighthouse.drum({0, 2.579f, 0}, .35f, .563f, 0xffda48);
+        lighthouse.ball({0, 2.843f, 0}, {.462f, .248f, .462f}, 0xe5322d);
+        for (int j = 0; j < 6; ++j) {
+            const float a = tau * j / 6;
+            lighthouse.drum({.375f * std::cos(a), 2.582f, .375f * std::sin(a)}, .043f, .512f, 0x203250, mat3(1),
+                            7);
+        }
+        landmarks[2] = std::move(lighthouse.mesh);
+        Sculpt fronds;
+        fronds.drum({0, .75f, 0}, .105f, 1.55f, 0xa45a27, mat3(rz(-.209f)), 9);
+        for (int j = 0; j < 7; ++j) {
+            const auto twist = mat3(ry(tau * j / 7));
+            fronds.block(vec3(.162f, 1.52f, 0) + twist * vec3(.324f, 0, 0), {.416f, .078f, .144f},
+                         j % 2 ? 0x98d349 : 0x2ba26b, .078f, twist * mat3(rz(-.29f)), 1);
+        }
+        palm = std::move(fronds.mesh);
+        aircraft = &cache.load(be::basePath() / "Assets" / "Skyliner.gltf");
+        for (int id = 0; id < maxPlayers; ++id) {
+            Sculpt kart;
+            const float nose = .69f + .056f * (id % 4);
+            kart.block({0, .24f, 0}, {nose, .16f, .484f}, colors[id], .116f);
+            kart.block({.33f, .388f, 0}, {nose - .36f, .093f, .427f}, id % 2 ? cream : colors[id], .077f);
+            kart.block({-.49f, .468f, 0}, {.099f, .161f, .416f}, 0x263656);
+            kart.block({.15f, .455f, 0}, {.035f, .079f, .387f}, 0x9aedff);
+            for (float sign : {-1.f, 1.f}) {
+                kart.ball({nose, .289f, .286f * sign}, vec3(.081f), 0xfff6b9, 0, 9);
+                kart.block({-.672f, .295f, .279f * sign}, {.043f, .056f, .085f}, 0xff3616);
+            }
+            if (id % 3 == 0) kart.block({-.666f, .677f, 0}, {.162f, .048f, .617f}, colors[id]);
+            if (id % 3 == 1) kart.block({0, .143f, 0}, {.837f, .057f, .51f}, gold);
+            if (id % 3 == 2)
+                for (float sideSign : {-1.f, 1.f})
+                    kart.drum({-.545f, .52f, .307f * sideSign}, .06f, .458f, cream, mat3(1), 10);
+            rides[id] = std::move(kart.mesh);
+        }
+        Sculpt tyre;
+        tyre.drum({}, .205f, .159f, 0x112339, mat3(rx(pi / 2)), 16);
+        for (float sign : {-1.f, 1.f}) {
+            tyre.drum({0, 0, .083f * sign}, .117f, .028f, cream, mat3(rx(pi / 2)), 12);
+            tyre.block({0, 0, .104f * sign}, {.089f, .025f, .022f}, gold);
+        }
+        wheel = std::move(tyre.mesh);
+        Sculpt standard;
+        standard.drum({0, .57f, 0}, .028f, 1.14f, cream, mat3(1), 8);
+        standard.ball({0, 1.14f, 0}, vec3(.065f), gold, 0, 7);
+        standard.block({.226f, .921f, 0}, {.236f, .153f, .04f}, milk);
+        flag = std::move(standard.mesh);
+        Sculpt person;
+        person.ball({0, .44f, 0}, vec3(.097f), 0xffbe81, 0, 8);
+        person.drum({0, .52f, 0}, .109f, .044f, 0xffc51a, mat3(1), 9);
+        person.block({0, .264f, 0}, {.088f, .115f, .065f}, 0xfff7db, .036f, mat3(1), 1);
+        pedestrian = std::move(person.mesh);
+        Sculpt leg;
+        leg.block({0, -.084f, 0}, {.038f, .094f, .039f}, 0x213f6b, .03f, mat3(1), 1);
+        worker = std::move(leg.mesh);
+        Sculpt tube;
+        tube.block({0, .03f, 0}, {.98f, .027f, .792f}, 0xffb532, .025f, mat3(1), 1);
+        plank = std::move(tube.mesh);
+        Sculpt barricade;
+        for (float sign : {-1.f, 1.f}) barricade.block({0, .23f, .32f * sign}, {.06f, .22f, .06f}, 0x132941);
+        for (int i = -3; i <= 3; ++i)
+            barricade.block({0, .465f, i * .138f}, {.07f, .128f, .071f}, i % 2 ? 0xff5037 : milk);
+        roadBlock = std::move(barricade.mesh);
+        Sculpt dot;
+        dot.ball({}, vec3(1), milk, 0, 6);
+        spark = std::move(dot.mesh);
+        Sculpt oval;
+        oval.drum({}, .5f, .036f, milk, mat3(1), 14);
+        foam = std::move(oval.mesh);
+        Sculpt hull;
+        hull.block({0, .55f, 0}, {.48f, .543f, .39f}, 0x356968, .032f, mat3(1), 1);
+        shadow = std::move(hull.mesh);
+        Sculpt tree;
+        tree.drum({0, .31f, 0}, .093f, .604f, 0x915c3a, mat3(1), 8);
+        tree.ball({0, .75f, 0}, {.36f, .521f, .36f}, 0x13a95e, 0, 9);
+        tree.ball({.24f, .58f, 0}, vec3(.246f), 0x86da50, 0, 8);
+        parkTree = std::move(tree.mesh);
+        Sculpt dock;
+        dock.block({0, -.04f, 0}, {1.9f, .084f, .54f}, 0xeeb075, .036f, mat3(1), 1);
+        for (int i = -2; i <= 2; ++i)
+            for (float sign : {-1.f, 1.f})
+                dock.drum({i * .869f, -.18f, .446f * sign}, .112f, .772f, 0x875333, mat3(1), 9);
+        pier = std::move(dock.mesh);
     }
-    const float extent = 8.7f / scale, w = extent * scene.w / scene.h;
-    const vec3 eye{23 * std::sin(angle), 20, 23 * std::cos(angle)};
-    const mat4 vp =
-        glm::orthoRH_ZO(-w, w, -extent, extent, .1f, 62.f) * glm::lookAtRH(eye, vec3(0), vec3(0, 1, 0));
-    std::array<be::Point2D, 40> projections{};
-    const float side = float(g.size() / 4);
-    const auto at = [&](int i, float radius) {
-        const int edge = i / (g.size() / 4);
-        const float u = 1 - 2 * (i % (g.size() / 4)) / side;
-        return ry(-edge * pi / 2) * glm::vec4(u * radius, 0, radius, 1);
-    };
-    for (int i = 0; i < g.size(); ++i) {
-        const auto p = vp * (at(i, 7.32f) + glm::vec4(0, .48f, 0, 0));
-        projections[i] = {scene.x + scene.w * (.5f + p.x * .5f), scene.y + scene.h * (.5f - p.y * .5f)};
-    }
-    if (cityClock < 0 || clock - cityClock >= (cityGpu ? .04f : .17f) || cityAngle != angle ||
-        cityScale != scale || night != dusk || g.serial != lastSerial) {
-        std::vector<be::Model3D> instances;
-        auto place = [&](const be::Mesh& mesh, vec3 pos, float size, float heading = 0, vec3 tint = vec3(1)) {
-            instances.push_back(
-                {&mesh, glm::scale(glm::translate(mat4(1), pos) * ry(heading), vec3(size)), tint});
+    const float clock = f.clock;
+    const bool paused = f.paused;
+    const bool throwing = g.phase == Phase::Rolling || g.phase == Phase::Rolled;
+    const float budget = paused ? .38f : cityGpu ? .015f : (throwing || f.moving ? .079f : .153f);
+    if (cityClock < 0 || clock < cityClock || clock - cityClock >= budget || g.serial != lastSerial ||
+        g.phase != cityPhase || g.position() != citySpace || g.map != cityMap ||
+        (paused && lastView != f.view.vp && f.moving)) {
+        lastView = f.view.vp;
+        const auto light = be::daylight(f.hour);
+        const auto& skyline = light.day < .46f ? litHouses : houses;
+        const bool wet = f.conditions == Conditions::Rain;
+        const bool winter = f.conditions == Conditions::Snow;
+        const vec3 sun{light.direction.x, std::max(.39f, light.direction.y), light.direction.z};
+        const float angle = std::atan2(f.view.eye.x - f.view.focus.x, f.view.eye.z - f.view.focus.z);
+        const float pad = 28.08f / g.size();
+        stage.clear();
+        auto pose = [](vec3 pos, float heading, float size) {
+            return glm::scale(glm::translate(mat4(1), pos) * ry(heading), vec3(size));
         };
-        place(islandBase, {}, 1);
-        const auto& skyline = dusk ? litHouses : houses;
+        auto place = [&](const be::Mesh& mesh, vec3 pos, float size, float heading = 0, vec3 tint = vec3(1)) {
+            return stage.add(&mesh, pose(pos, heading, size), be::scene::root, tint);
+        };
+        place(islandBase, {}, 1, 0, winter ? vec3(1.14f, 1.23f, 1.48f) : vec3(1));
         for (int i = 0; i < 16; ++i) {
             const auto p = mat3(ry(-pi * (i / 4) / 2)) * vec3((i % 4 - 1.5f) * 3.45f, 0, 5.4f);
-            place(lamp, p, 1, 0, dusk ? vec3(3, 2.2f, 1) : vec3(1));
+            place(lamp, p, 1, 0, light.day < .5f ? vec3(4, 2.8f, 1) : vec3(1));
         }
         for (int i = 0; i < g.size(); ++i) {
-            auto& deed = g.deeds[i];
-            const auto pos = vec3(at(i, 7.32f));
-            const float orientation = -(i / (g.size() / 4)) * pi * .5f;
-            const auto tint =
-                deed.owner < 0 ? pigment(g.city(i) ? 0xffedcb : 0x75dcee) : pigment(colors[deed.owner]);
-            const float pad = 7.02f / side;
-            place(lot, pos, pad, orientation, tint);
-            if (g.city(i)) {
-                const float height = (deed.owner < 0 ? .37f : .66f) * pad;
-                const auto center = pos + vec3(0, .14f + height, 0);
-                const bool active = !deed.mortgaged && !deed.closed;
-                place(active ? skyline[deed.level] : houses[deed.level], center, height, orientation,
-                      active ? vec3(1) : vec3(.45f));
-                const auto roof = center + vec3(0,
-                                                height * (deed.level == 0   ? .54f
-                                                          : deed.level == 1 ? 1.15f
-                                                                            : 1.49f),
-                                                0);
-                switch (deed.use) {
-                case Use::Home: break;
-                case Use::Shop: place(canopy, center, height, orientation); break;
-                case Use::Hotel: place(tower, roof, height, orientation); break;
-                case Use::Bank: place(facade, center - vec3(0, height * .34f, 0), height, orientation); break;
-                case Use::Factory: place(chimney, roof, height, orientation); break;
-                case Use::Landmark: place(beacon, roof, height, clock * .91f); break;
-                }
-            } else
+            const auto& d = g.deeds[i];
+            const auto pos = plotPoint(i, g.size());
+            const auto heading = plotAngle(i, g.size());
+            const auto shade = d.owner < 0 ? pigment(g.city(i) ? 0xffedcb : 0x75dcee) : pigment(colors[d.owner]);
+            const auto lane = plotPoint(i, g.size(), 5.92f);
+            const int ahead = (i + g.size() - g.position()) % g.size();
+            const bool trail =
+                (g.phase == Phase::Rolled || g.phase == Phase::Walking) && ahead > 0 && ahead <= g.steps;
+            place(lot, pos, pad, heading, trail ? pigment(0xffc236) : shade);
+            if (trail) {
+                place(marker, lane + vec3(0, .086f, 0), .414f + .061f * std::sin(6 * clock - ahead), 0,
+                      vec3(2, 1.1f, .03f));
+            }
+            if (g.barriers[i] >= 0) place(roadBlock, lane, 1, heading);
+            if (!g.city(i)) {
                 place(marker, pos + vec3(0, .21f, 0), pad, 0, pigment(i ? 0xffb13e : 0x09b588));
+                continue;
+            }
+            const float t = f.building == i ? f.construction : 1;
+            const float height = (d.owner < 0 ? .37f : .67f) * pad;
+            const float grown = std::max(.045f, 1 - std::pow(1 - std::min(1.f, t * 1.38f), 3.f));
+            const auto center = pos + vec3(0, .14f + height * grown, 0);
+            const bool active = !d.mortgaged && !d.closed;
+            auto house = glm::scale(pose(center, heading, height), vec3(1, grown, 1));
+            const int floors = std::min(d.level, int(t * (d.level + 1) * 1.5f));
+            stage.add(&(active ? skyline[floors] : houses[floors]), house, 0, active ? vec3(1) : vec3(.42f));
+            if (!cityGpu)
+                stage.add(&shadow,
+                          be::scene::groundShadow(
+                              glm::scale(pose(pos, heading, height), vec3(1, 1 + d.level * .3f, 1)), sun, .141f));
+            const auto roof = center + vec3(0,
+                                            height * grown *
+                                                (d.level == 0   ? .54f
+                                                 : d.level == 1 ? 1.15f
+                                                                : 1.49f),
+                                            0);
+            const auto footprint = mat3(ry(heading));
+            if (d.owner >= 0 && t > .56f) {
+                const float lift = std::min(1.f, (t - .56f) / .31f);
+                place(flag, pos + footprint * vec3(-.75f, .13f, .54f) * pad, pad * lift, angle,
+                      pigment(colors[d.owner]) * 1.75f);
+            }
+            if (t < .79f) {
+                const float phase = t / .79f;
+                place(plank, glm::mix(pos, roof, phase) + vec3(0, .23f, 0), height, heading);
+                for (int k = 0; k < 15; ++k) {
+                    const float a = k * 2.39996f;
+                    be::scene::Particle dust{pos + vec3(0, .23f, 0),
+                                             {std::cos(a), 1.1f + .34f * (k % 4), std::sin(a)},
+                                             {0, -3.5f, 0},
+                                             k * .028f,
+                                             .565f};
+                    if (auto loc = dust.at(t))
+                        place(spark, *loc, .087f + .022f * (k % 3), 0, pigment(k % 2 ? 0xffda61 : cream));
+                }
+            }
+            switch (d.use) {
+            case Use::Home: break;
+            case Use::Shop: place(canopy, center, height, heading); break;
+            case Use::Hotel: place(tower, roof, height, heading); break;
+            case Use::Bank: place(facade, center - vec3(0, height * .34f, 0), height, heading); break;
+            case Use::Factory:
+                place(chimney, roof, height, heading);
+                if (active)
+                    for (int k = 0; k < 5; ++k) {
+                        float w = std::fmod(clock * .68f + k * .2f, 1.f);
+                        place(spark, roof + vec3(.23f + w * .4f, .51f + w, .08f * std::sin(w * 8)),
+                              .1f * (1 - w) + .034f, 0, vec3(.93f));
+                    }
+                break;
+            case Use::Landmark: place(beacon, roof, height, clock * .91f); break;
+            }
         }
-        for (int i = 0; i < g.count(); ++i) {
-            const auto& person = g.players[i];
+        for (int id = 0; id < g.count(); ++id) {
+            const auto& person = g.players[id];
             if (person.out) continue;
+            const bool active = id == g.turn;
+            const int here = person.space;
             int rank = 0, total = 0;
             for (int j = 0; j < g.count(); ++j)
-                if (!g.players[j].out && g.players[j].space == person.space) {
-                    rank += j < i;
+                if (!g.players[j].out && g.players[j].space == here) {
+                    rank += j < id;
                     ++total;
                 }
-            const float offset = (rank - .5f * (total - 1)) * .62f;
-            const auto pos = vec3(at(person.space, 5.92f)) +
-                             mat3(ry(-(person.space / (g.size() / 4)) * pi * .5f)) * vec3(offset, .61f, 0);
-            place(figures[i], pos + vec3(0, i == g.turn ? .16f + .11f * std::sin(clock * 4) : 0, 0),
-                  i == g.turn ? .69f : .51f, angle);
+            const float heading = plotAngle(here, g.size());
+            const bool driving = active && g.phase == Phase::Walking;
+            const float departure = driving ? 1.f - f.movement : 1.f;
+            const float scale = total > 1 ? std::max(.30f, .55f - .052f * total) : .64f;
+            const int cols = std::min(total, 4);
+            const auto off = mat3(ry(heading)) * vec3((rank % cols - .5f * (cols - 1)) * .54f, 0,
+                                                      total > 4 ? (rank < 4 ? -.26f : .26f) : 0);
+            const auto position = (active ? f.driver : plotPoint(here, g.size(), 5.94f)) + off * departure;
+            const bool corner = (here + 1) % (g.size() / 4) == 0;
+            const float direction =
+                heading + pi - (corner ? glm::smoothstep(.64f, 1.f, driving ? f.movement : 0.f) * pi / 2 : 0.f);
+            const auto chassis = stage.add(&rides[id], pose(position + vec3(0, .022f, 0), direction, scale));
+            for (float front : {-1.f, 1.f})
+                for (float sideSign : {-1.f, 1.f}) {
+                    auto transform = glm::translate(mat4(1), vec3(front * .447f, .191f, sideSign * .473f)) *
+                                     rz(driving ? -f.movement * tau : 0);
+                    stage.add(&wheel, transform, chassis);
+                }
+            const float bounce = active ? std::sin(clock * 5) * .028f : 0;
+            stage.add(&figures[id], pose({-.16f, .85f + bounce, 0}, angle - direction, .595f), chassis);
         }
         for (int i = -2; i <= 2; ++i)
             for (int sign : {-1, 1}) {
-                const int level = (i + sign + 4 + g.map) % 6;
-                place(skyline[level], {i * 1.72f, .87f, sign * 3.2f}, .72f, sign > 0 ? 0 : pi);
+                const int level = std::min((i + sign + 4 + g.map) % 6, 1 + g.day / 5);
+                const vec3 pos{i * 1.72f, .17f, sign * 3.2f};
+                if (sign < 0 && i == 0) {
+                    place(landmarks[g.map], pos, 1);
+                    if (g.map == 2)
+                        place(spark, pos + vec3(.43f * std::sin(clock), 2.61f, .43f * std::cos(clock)), .126f, 0,
+                              vec3(4, 3, 1));
+                } else if (sign < 0 && g.map == 1 && std::abs(i) == 1)
+                    place(parkTree, pos + vec3(float(i) * .88f, 0, 0), 1.3f);
+                else if (g.map == 2 && std::abs(i) == 2)
+                    place(palm, pos, 1.22f);
+                else if (g.day < 5 && (i + sign) % 2 == 0)
+                    place(parkTree, pos, 1.57f);
+                else
+                    place(skyline[level], pos + vec3(0, .696f, 0), .7f, sign > 0 ? 0 : pi);
             }
-        place(train, {std::fmod(clock * 1.6f, 18.f) - 9.f, .44f, 8.96f}, .88f);
-        place(motor, {5.94f, .32f, 5.21f - std::fmod(clock * 1.8f, 10.42f)}, .55f, pi * .5f);
+        constexpr std::array<vec3, 4> path{
+            {{5.04f, .17f, 5.04f}, {-5.04f, .17f, 5.04f}, {-5.04f, .17f, -5.04f}, {5.04f, .17f, -5.04f}}};
+        for (int k = 0; k < 16; ++k) {
+            const auto walker =
+                be::scene::along(path, k * 2.54f + (k % 2 ? -1 : 1) * clock * (.49f + .063f * (k % 3)));
+            const auto person =
+                place(pedestrian, walker.position, .92f, std::atan2(walker.direction.x, walker.direction.z),
+                      pigment(colors[k % 8]) * .5f + vec3(.56f));
+            for (float sign : {1.f, -1.f})
+                stage.add(&worker,
+                          glm::translate(mat4(1), vec3(.049f * sign, .17f, 0)) *
+                              rx(sign * .48f * std::sin(clock * 8 + k)),
+                          person);
+        }
+        for (int k = 0; k < 3; ++k) {
+            const auto carPose = be::scene::along(path, clock * 1.49f + 12.628f * k);
+            place(motor, carPose.position * .911f + vec3(0, .23f, 0), .35f,
+                  std::atan2(-carPose.direction.z, carPose.direction.x));
+        }
+        place(train, {std::fmod(clock * 1.6f, 21.f) - 10.5f, .44f, 8.96f}, .88f);
         place(boat, {2.36f * std::sin(.64f * clock), .48f, .08f}, .67f, .22f);
-        be::Layer3D layer{instances};
+        place(pier, {-.4f, -.15f, -8.89f}, .87f);
+        for (int k = 0; k < std::min(5, 1 + g.day / 6); ++k) {
+            const float a = clock * .069f + k * 2.397f;
+            const vec3 pos{13.38f * std::sin(a), -.04f + .054f * std::sin(a * 95), 13.38f * std::cos(a)};
+            place(boat, pos, 1.f, a + .12f);
+            for (int j = 1; j <= 3; ++j)
+                place(foam, pos + mat3(ry(a)) * vec3(-.65f - j * .26f, -.25f, .19f * std::sin(j * 7.f)),
+                      .26f - j * .031f);
+        }
+        const auto flight = glm::translate(mat4(1), vec3(std::fmod(clock * 2.14f + 24, 66.f) - 33,
+                                                         3.95f + .2f * std::sin(clock), -3.46f)) *
+                            ry(-.16f) * rx(.16f * std::cos(.53f * clock));
+        stage.add(aircraft, flight);
+        if (throwing) {
+            // Wind down the rotation onto the already accepted faces. Rebounds follow ballistic arcs.
+            const float t = g.phase == Phase::Rolled ? 1 : std::clamp(f.progress, 0.f, 1.f);
+            const auto bounce = [](float v) { return 4 * v * (1 - v); };
+            const float up = t < .61f   ? bounce(t / .61f) * 1.97f
+                             : t < .87f ? bounce((t - .61f) / .26f) * .358f
+                                        : bounce((t - .87f) / .13f) * .0895f;
+            // Integrate the separating impulse along the tray's X axis, using
+            // the changing support radius of each rotating cube at contact.
+            const float size = .929f;
+            const float extent = 1.f / glm::length(vec3(f.view.vp[0].y, f.view.vp[1].y, f.view.vp[2].y));
+            const float traySize = std::clamp(extent / 7.94f, .42f, 1.47f);
+            const auto trayPose = pose(f.view.focus + mat3(ry(angle)) * vec3(0, 2.56f, 1.92f), angle, traySize);
+            const auto trayNode = stage.add(&tray, trayPose);
+            mat4 rotations[2];
+            float width[2], support[2];
+            for (int i = 0; i < 2; ++i) {
+                const float sign = i ? 1.f : -1.f, weight = (1 - t) * (1 - t);
+                auto& rot = rotations[i];
+                rot = ry(.151f * sign) * rx(-pi * .5f) * rx(tau * weight * 2) * ry(tau * weight * sign) *
+                      rz(tau * weight) * glm::transpose(side(g.dice[i]));
+                width[i] = size * (std::abs(rot[0].x) + std::abs(rot[1].x) + std::abs(rot[2].x));
+                support[i] = size * (std::abs(rot[0].y) + std::abs(rot[1].y) + std::abs(rot[2].y));
+            }
+            const float separation =
+                std::max((width[0] + width[1]) * .5f - .04f,
+                         t < .47f ? 2.87f - 3.67f * t : 1.147f + .75f * (1 - std::exp(-7 * (t - .47f))));
+            for (int i = 0; i < 2; ++i) {
+                const float sign = i ? 1.f : -1.f;
+                const vec3 pos{sign * separation, support[i] + up + .032f, .34f * std::sin(t * 2 * pi) * sign};
+                stage.add(&die, glm::scale(glm::translate(mat4(1), pos) * rotations[i], vec3(size)), trayNode);
+                stage.add(
+                    &foam,
+                    glm::scale(glm::translate(mat4(1), vec3(pos.x, .018f, pos.z)), vec3(2.37f, .49f, 2.37f)),
+                    trayNode, vec3(.004f, .12f, .125f));
+            }
+        }
+        be::Layer3D layer{stage.models(true)};
         layer.preferGpu = true;
-        layer.eye = eye;
-        layer.viewProjection = vp;
-        layer.ambient = dusk ? vec3(.16f, .24f, .49f) : vec3(.53f, .57f, .62f);
-        layer.light = dusk ? vec3(.56f, .45f, .55f) : vec3(.85f, .77f, .68f);
-        layer.gloss = .13f;
-        r.render3D("city-view", {1254, 616}, layer);
+        layer.shadowRadius = 15;
+        layer.eye = f.view.eye;
+        layer.viewProjection = f.view.vp;
+        layer.toLight = sun;
+        layer.ambient = glm::mix(vec3(.13f, .18f, .38f), vec3(.52f, .56f, .63f), light.day);
+        layer.light = glm::mix(vec3(.48f, .42f, .63f), vec3(.85f, .79f, .74f), light.day) +
+                      light.sunset * vec3(.35f, -.22f, -.31f);
+        if (wet) layer.light *= .71f;
+        layer.gloss = wet ? .26f : .1f;
+        const int edge = cityClock >= 0 && !cityGpu ? 638 : 1056;
+        r.render3D("city-view", {edge, edge}, layer);
         cityGpu = r.lastLayerOnGpu();
         cityClock = clock;
-        cityAngle = angle;
-        cityScale = scale;
-        night = dusk;
         lastSerial = g.serial;
+        cityPhase = g.phase;
+        citySpace = g.position();
+        cityMap = g.map;
     }
-    r.image("city-view", scene);
-    return projections;
+    r.image("city-view", {cityViewport.x, cityViewport.y, cityViewport.z, cityViewport.w});
 }
 } // namespace rich

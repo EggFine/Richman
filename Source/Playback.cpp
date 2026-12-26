@@ -10,7 +10,7 @@ void Table::restartClock() {
     const float end = duration();
     Timeline clip;
     clip.tween(0, 0, 1, end);
-    if (g.phase == Phase::Rolling) clip.at(.61f * end, 1).at(.87f * end, 2);
+    if (g.phase == Phase::Rolling) clip.at(.47f * end, 3).at(.61f * end, 1).at(.87f * end, 2);
     if (g.phase == Phase::Walking) clip.parallel(Timeline{}.tween(1, 0, 1, end * .87f, Ease::Smooth));
     if (g.phase == Phase::Offer || g.phase == Phase::Deal)
         clip.parallel(Timeline{}.tween(2, 18, 0, .17f, Ease::OutCubic));
@@ -38,7 +38,10 @@ void Table::loadReplay() {
         auto path = file.parent_path() / "game.replay";
         if (!fs::exists(path)) return;
         auto data = be::Replay::decode(be::readFile(path, be::Replay::MaxBytes));
-        if (data && data->size() && data->latest() == g.save(true)) tape = std::move(*data);
+        if (data && data->size()) {
+            auto state = Game::load(data->latest(), true);
+            if (state && state->save(true) == g.save(true)) tape = std::move(*data);
+        }
     } catch (const std::exception&) { /* A broken replay does not invalidate the save. */
     }
 }
@@ -89,6 +92,17 @@ void Table::restoreFrame(size_t index, bool animate) {
     next->english = live->english;
     next->muted = live->muted;
     if (animate && audio) audio->transition(g, *next, self());
+    buildTime = 1;
+    if (animate)
+        for (int i = 0; i < next->size(); ++i)
+            if (next->deeds[i].owner >= 0 &&
+                (g.deeds[i].owner != next->deeds[i].owner || g.deeds[i].level < next->deeds[i].level ||
+                 g.deeds[i].use != next->deeds[i].use)) {
+                buildTime = 0;
+                buildPlot = i;
+            }
+    if (g.turn != next->turn) turnTime = 0;
+    director.selected = -1;
     cursor = index;
     g = std::move(*next);
     restartClock();
@@ -127,6 +141,8 @@ void Table::replayAction(Action a, int v) {
         if (replayLan) std::swap(lanTape, tape);
         replayLan = false;
         animation = std::move(liveClock);
+        buildTime = 1;
+        director.selected = -1;
         elapsed = animation.time();
         flash = burst = landTime = 0;
         show(Page::Board);
@@ -158,8 +174,9 @@ void Table::playbackTick(float dt) {
     if (towards * 1000 >= tape.mark(cursor).milliseconds) restoreFrame(cursor + 1, true);
 }
 void Table::scrub(Point at) {
-    if (page() == Page::City && dragX >= 0) {
-        yawGoal += (dragX - at.x) * .008f;
+    if (cityMode && page() == Page::Board && dragX >= 0 && !replaying()) {
+        director.selected = -1;
+        director.rig.goal.yaw += (dragX - at.x) * .008f;
         dragX = at.x;
         return;
     }
@@ -185,6 +202,7 @@ void Table::playbackBar() {
     button({1096, 808, 53, 43}, ">", MoveTape, ice, cursor + 1 < tape.size(), 1);
     button({1156, 808, 81, 43}, rate < 1 ? "0.5×" : number(int(rate)) + "×", ReplayRate, ice, true, 0, 17);
     button({1244, 808, 109, 43}, tr("退出", "Exit"), ReplayExit, white, true, 0, 17);
+    if (cityMode) return;
     box({293, 692, 314, 57}, 18, ink);
     text(tr("回放  第 ", "Replay   Day ") + number(g.day) + tr(" 天   ", "   ") + name(g.turn), 450, 719, 20,
          white);

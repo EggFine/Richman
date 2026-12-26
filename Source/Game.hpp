@@ -122,7 +122,8 @@ enum class Event {
     Zoned,
     Income,
     News,
-    Perk
+    Perk,
+    Countered
 };
 struct Entry {
     int day, player;
@@ -146,7 +147,8 @@ class Game {
   public:
     explicit Game(std::uint32_t seed, int route = 0, int seats = 2, int humans = 1, bool sprint = false,
                   bool expansion = false, bool abilities = false);
-    bool advanced{}, skills{}, offered{}, usedItem{}, zoned{};
+    bool advanced{}, skills{}, offered{}, usedItem{}, zoned{}, countered{};
+    int difficulty = 1;
     int news{}, guided{};
     uint64_t decision{}, serial{};
     Proposal deal;
@@ -158,6 +160,9 @@ class Game {
     bool validDeal(const Proposal&) const;
     bool propose(Proposal);
     bool respond(int seat, bool accept);
+    bool counter(int seat, Money extra);
+    int responding() const { return countered ? turn : deal.peer; }
+    Money riskReserve(int seat) const;
     bool defend(int seat, int option);
     bool shop(int item);
     bool use(int item, int targetId);
@@ -232,6 +237,8 @@ class Game {
     bool settleAuction();
     void autoBid(int seat);
     bool autoAccept() const;
+    bool seekDeal();
+    void negotiate();
     void economy();
     void botTools();
     void payRent(int option);

@@ -83,7 +83,6 @@ enum class Page {
     Auction,
     Defense,
     Business,
-    City,
     Editor,
     Bulletin
 };
@@ -168,6 +167,8 @@ enum class Action {
     CityView,
     RotateCity,
     CityPlot,
+    FollowCity,
+    OrbitHome,
     Daylight,
     CityZoom,
     EditBoard,
@@ -177,7 +178,10 @@ enum class Action {
     Rejoin,
     EditCode,
     Discover,
-    ReadNews
+    ReadNews,
+    Counter,
+    Difficulty,
+    ViewChoice
 };
 struct Button {
     Action action;
@@ -202,6 +206,8 @@ class Table {
     bool connected() const { return lan.status() != Lan::Status::Offline; }
     void draw();
     void scrub(Point at);
+    void pan(Point delta);
+    bool inCity() const { return cityMode; }
     void pointer(Point at) {
         mouse = at;
         if (atTitle && at.x >= 0) choice = -1;
@@ -271,8 +277,16 @@ class Table {
     Point mouse{-1, -1};
     be::ui::Controls<Button> buttons;
     be::animation::Player animation;
-    bool smart{}, dusk{};
-    int focusCity = -1;
+    bool smart{}, cityMode{}, preferCity = true;
+    CityDirector director;
+    float cityClock{}, buildTime = 1;
+    int buildPlot = -1;
+    void simulate(float seconds);
+    void toggleCity();
+    void cityPanel();
+    void cityWeather();
+    void cityFocus(int index);
+    void saveView();
 
     be::animation::Player liveClock;
     be::Replay lanTape;
@@ -281,9 +295,9 @@ class Table {
     void archiveRoom();
     void loadRoomReplay();
 
-    float decisionTime{}, towards{}, cityYaw = -.45f, zoom = 1, yawGoal = -.45f, zoomGoal = 1;
+    float decisionTime{}, towards{};
     float dragX = -1;
-    int mode = 2;
+    int mode = 2, challenge = 1;
     int product{}, aim = 6, property = -1;
     Money bidAmount{};
     Proposal draft;

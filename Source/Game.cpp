@@ -137,7 +137,7 @@ bool Game::roll() {
 }
 
 bool Game::automatic() const {
-    return (phase == Phase::Deal && players[deal.peer].bot) || phase == Phase::Trading ||
+    return (phase == Phase::Deal && players[responding()].bot) || phase == Phase::Trading ||
            phase == Phase::Rolled || phase == Phase::Arrived || phase == Phase::Rolling ||
            phase == Phase::Walking || phase == Phase::Ending ||
            (current().bot && (phase == Phase::Ready || phase == Phase::Offer || phase == Phase::Card));
@@ -147,7 +147,7 @@ void Game::advance() {
     if (!automatic()) return;
     auto& p = players[turn];
     switch (phase) {
-    case Phase::Deal: respond(deal.peer, autoAccept()); break;
+    case Phase::Deal: negotiate(); break;
     case Phase::Ready: {
         const bool used = useKey();
         const Money previous = p.cash;
@@ -158,6 +158,7 @@ void Game::advance() {
         if (traded || previous != p.cash) record(Event::Portfolio, traded, p.cash - previous);
         const auto trades = serial;
         botTools();
+        if (seekDeal()) break;
         if (used || traded || previous != p.cash || serial != trades)
             phase = Phase::Trading;
         else
@@ -191,9 +192,14 @@ void Game::advance() {
         break;
     case Phase::Offer: {
         const int i = position();
-        const bool sendToAuction = advanced && deeds[i].owner < 0 && !district(i, turn) &&
-                                   (current().cash < priceToBuild(i) + 1700 || pick(5) == 0);
-        choose(canBuy() && !sendToAuction);
+        const bool expansion = advanced && deeds[i].owner < 0;
+        const Money left = current().cash - priceToBuild(i);
+        const Money reserveForNext = riskReserve(turn);
+        const bool prized = district(i, turn) || turn == 2 || turn == 7;
+        const bool pass = expansion && (left < (prized ? reserveForNext / 2 : reserveForNext) ||
+                                        (!prized && pick(4 + difficulty * 2) == 0));
+        const bool saveCash = advanced && !expansion && turn != 4 && left < reserveForNext / 3;
+        choose(canBuy() && !pass && !saveCash);
         break;
     }
     case Phase::Card: flip(); break;
@@ -498,12 +504,12 @@ void Game::checkDebt() {
 
 void Game::takeOver(int seat) {
     if (seat < 0 || seat >= count()) return;
+    if (phase == Phase::Deal && seat == turn) respond(turn, false);
     players[seat].bot = true;
     if (phase == Phase::Auction && auction.bids[seat] == pending) {
         autoBid(seat);
         settleAuction();
     }
-    if (phase == Phase::Deal && seat == turn) respond(turn, false);
     if (phase == Phase::Defense && seat == turn) expire();
     if (turn != seat) return;
     if (phase == Phase::Lottery) closeLottery();
@@ -535,7 +541,12 @@ void Game::liquidate() {
 
 void Game::invest() {
     const Player& p = current();
-    const Money reserve = std::max<Money>(3000, p.cash * 2 / 5);
+    const Money reserve = advanced ? std::max<Money>(riskReserve(turn) + 1150, p.cash *
+                                                                                   (turn == 1   ? 29
+                                                                                    : turn == 5 ? 61
+                                                                                                : 46) /
+                                                                                   100)
+                                   : std::max<Money>(3000, p.cash * 2 / 5);
     for (int i = 0; i < stocks; ++i) {
         const auto& history = market[i].history;
         const int price = market[i].price();
@@ -550,7 +561,8 @@ void Game::invest() {
         }
         if (gain < -.05 || (trend > -.05 && trend < .15)) {
             const Money budget =
-                std::min((p.cash - reserve) * (10 + pick(11)) / 100, p.cash * 3 / 10 - p.shares[i] * price);
+                std::min((p.cash - reserve) * ((advanced && turn == 1 ? 17 : 10) + pick(11)) / 100,
+                         p.cash * 3 / 10 - p.shares[i] * price);
             const Money amount = (listings[i].volatility > 15 ? budget * 3 / 5 : budget) / price;
             if (amount >= 5) transaction(i, amount);
         }

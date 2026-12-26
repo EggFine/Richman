@@ -41,6 +41,12 @@ void run(Table& table, be::Window& window, be::Renderer2D& renderer) {
                 break;
             case SDL_EVENT_MOUSE_MOTION:
                 table.pointer(renderer.fromWindow(event.motion.x, event.motion.y));
+                if (event.motion.state & SDL_BUTTON_RMASK) {
+                    const auto current = renderer.fromWindow(event.motion.x, event.motion.y);
+                    const auto previous = renderer.fromWindow(event.motion.x - event.motion.xrel,
+                                                              event.motion.y - event.motion.yrel);
+                    table.pan({current.x - previous.x, current.y - previous.y});
+                }
                 if (event.motion.state & SDL_BUTTON_LMASK)
                     table.scrub(renderer.fromWindow(event.motion.x, event.motion.y));
                 break;
@@ -74,18 +80,19 @@ void run(Table& table, be::Window& window, be::Renderer2D& renderer) {
 } // namespace
 
 int main(int argc, char** argv) {
-    bool smoke = false, guest = false, failed = false, hasSave = false;
+    bool smoke = false, citySmoke = false, guest = false, failed = false, hasSave = false;
     try {
         fs::path screenshot, file;
         for (int i = 1; i < argc; ++i) {
             const std::string_view arg(argv[i]);
-            if (arg == "--smoke-test") {
+            if (arg == "--smoke-test" || arg == "--smoke-city") {
+                citySmoke = arg == "--smoke-city";
                 smoke = true;
                 if (i + 1 < argc) screenshot = be::fromUtf8(argv[++i]);
             } else if (arg == "--guest")
                 guest = true;
             else
-                throw std::runtime_error("Richman [--guest] [--smoke-test [image.png]]");
+                throw std::runtime_error("Richman [--guest] [--smoke-test|--smoke-city [image.png]]");
         }
         be::VideoSystem video;
         be::Window window("大富翁  |  RICHMAN", smoke ? canvas : initialSize());
@@ -93,6 +100,17 @@ int main(int argc, char** argv) {
         Sound audio(be::basePath() / "Assets");
         be::audio::Output output(audio.mixer());
         Game game(smoke ? 1 : std::random_device{}());
+        if (citySmoke) {
+            game = Game(83, 0, 6, 1, true, true, true);
+            game.day = 13;
+            game.deeds[1] = {0, 1, false, Use::Shop};
+            game.deeds[8] = {1, 2, false, Use::Factory};
+            game.deeds[16] = {2, 4, false, Use::Landmark};
+            game.deeds[23] = {3, 3, false, Use::Hotel};
+            game.deeds[26] = {4, 5, false, Use::Bank};
+            for (int i = 1; i < game.count(); ++i) game.players[i].space = 4 * i;
+            hasSave = true;
+        }
         if (!guest && !smoke) {
             try {
                 file = be::prefPath("Richman") / "game.sav";
@@ -118,6 +136,13 @@ int main(int argc, char** argv) {
         table.openMenu(hasSave);
         if (failed) table.warn();
         if (smoke) {
+            if (citySmoke) {
+                table.key(SDLK_RETURN);
+                if (!table.inCity()) table.key(SDLK_C);
+                table.tick(3);
+                if (!table.inCity() || table.page() != Page::Board)
+                    throw std::runtime_error("City view is unavailable");
+            }
             table.draw();
             if (!screenshot.empty()) renderer.capture(screenshot);
             renderer.present();

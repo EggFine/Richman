@@ -21,9 +21,12 @@ void Table::draw() {
         menu();
     else {
         backdrop();
-        boardView();
+        if (cityMode)
+            cityView();
+        else
+            boardView();
         side();
-        effects();
+        if (!cityMode) effects();
     }
     if (replaying()) playbackBar();
     if (page() != Page::Board && page() != Page::Menu) {
@@ -427,6 +430,7 @@ std::string Table::caption(const Entry& e) const {
     case Event::Unsold: return where() + tr("流拍", " went unsold");
     case Event::Proposed: return who + tr("向", " offered a deal to ") + name(i) + tr("提出交易", "");
     case Event::Accepted: return who + tr("与", " traded with ") + name(i) + tr("成交", "");
+    case Event::Countered: return name(i) + tr(" 提出还价  +", " counters  +") + value;
     case Event::Declined: return tr("交易未达成", "Deal declined");
     case Event::BoughtItem:
         return who + tr("购入", " bought ") + std::string(products[i].name(g.english)) + "  " + value;

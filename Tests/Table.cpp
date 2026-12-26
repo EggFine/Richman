@@ -93,7 +93,7 @@ struct Harness {
     }
 
     // Reproducible mid-game fixture. From here on, only normal UI commands advance play.
-    void marketReel() {
+    void marketReel(bool city = false) {
         Game g(121, 0, 6, 1, true, true, true);
         g.day = 11;
         g.news = 2;
@@ -132,6 +132,47 @@ struct Harness {
             table.pointer({-1, -1});
             render(frames);
         };
+        if (city) {
+            table.openMenu(true);
+            render(29);
+            table.key(SDLK_RETURN);
+            render(22);
+            table.key(SDLK_C);
+            render(92);
+            CHECK(table.inCity());
+            table.key(SDLK_RIGHT);
+            render(30);
+            table.key(SDLK_LEFT);
+            render(35);
+            press(116, 832, 22);
+            press(748, 687, 13);
+            press(1052, 685, 16);
+            CHECK(table.state().guided == 6);
+            table.key(SDLK_ESCAPE);
+            render(14);
+            press(721, 732, 238);
+            CHECK(table.state().phase == Phase::Offer && table.inCity());
+            press(576, 727, 33);
+            CHECK(table.page() == Page::Auction);
+            press(1048, 566, 6);
+            for (int i = 0; i < 4; ++i) press(901, 565, 3);
+            press(776, 675, 68);
+            CHECK(table.state().deeds[6].owner == 0);
+            table.key(SDLK_W);
+            table.key(SDLK_W);
+            render(70);
+            table.key(SDLK_W);
+            render(54);
+            table.key(SDLK_W);
+            render(30);
+            table.key(SDLK_C);
+            render(26);
+            table.key(SDLK_C);
+            render(41);
+            CHECK(!audio.mixer().stats().refused);
+            std::cout << "Captured " << n << " frames in the city\n";
+            return;
+        }
         table.openMenu(true);
         render(35);
         table.key(SDLK_RETURN);
@@ -168,12 +209,13 @@ struct Harness {
         render(18);
         table.key(SDLK_RIGHT);
         render(18);
-        press(1166, 796, 35);
+        press(393, 64, 12);
+        press(393, 64, 35);
         table.scroll(-1);
         render(23);
         table.key(SDLK_LEFT);
         render(39);
-        table.key(SDLK_ESCAPE);
+        table.key(SDLK_C);
         render(9);
         table.key(SDLK_V);
         render(22);
@@ -222,13 +264,18 @@ struct Harness {
         t.tick(6.f);
         CHECK(t.state().phase == Phase::Ready);
         t.key(SDLK_C);
-        CHECK(t.page() == Page::City);
+        CHECK(t.page() == Page::Board && t.inCity());
+        t.tick(2.f);
+        t.tick(1.f);
         frame(t, "city");
         t.key(SDLK_RIGHT);
         t.scroll(-1);
-        click(t, 1181, 795);
+        click(t, 393, 63);
+        click(t, 393, 63);
+        t.tick(1.f);
         frame(t, "night");
-        t.key(SDLK_ESCAPE);
+        t.key(SDLK_C);
+        CHECK(!t.inCity());
         const auto original = t.state().save();
         t.key(SDLK_V);
         CHECK(t.inReplay());
@@ -266,6 +313,157 @@ struct Harness {
         CHECK(rentTable.state().phase == Phase::Ending && !rentTable.state().current().shields);
     }
 
+    void cityPlay() {
+        Game test(128, 0, 6, 1, true, true, true);
+        test.day = 13;
+        test.deeds[11] = {1, 2, false, Use::Hotel};
+        test.deeds[16] = {2, 4, false, Use::Factory};
+        test.deeds[19] = {3, 3, false, Use::Bank};
+        test.deeds[23] = {4, 4, false, Use::Landmark};
+        test.deeds[26] = {5, 1, false, Use::Shop};
+        for (int i = 1; i < test.count(); ++i) test.players[i].space = i * 4;
+        CHECK(test.shop(0) && test.use(0, 5));
+        Table t(renderer, test);
+        t.key(SDLK_C);
+        t.tick(3);
+        CHECK(t.inCity() && t.page() == Page::Board);
+        frame(t, "overview");
+        if (!shots.empty()) {
+            for (int route = 1; route <= 2; ++route) {
+                Table destination(renderer, Game(19, route, 4, 1, true, true, true));
+                destination.key(SDLK_C);
+                destination.tick(3);
+                frame(destination, route == 1 ? "rail-city" : "island-city");
+            }
+            t.tick(.25f);
+        }
+        t.pan({-65, 13});
+        t.tick(.35f);
+        t.key(SDLK_UP);
+        t.tick(.4f);
+        frame(t, "pan");
+        t.key(SDLK_HOME);
+        t.tick(.51f);
+        CHECK(t.state().save() == test.save());
+        click(t, 714, 726);
+        CHECK(t.state().phase == Phase::Rolling);
+        t.tick(.68f);
+        frame(t, "throw");
+        const auto started = t.state().save();
+        t.key(SDLK_C);
+        CHECK(!t.inCity() && t.state().save() == started);
+        t.key(SDLK_C);
+        CHECK(t.inCity() && t.state().save() == started);
+        for (int i = 0; i < 64 && t.state().phase == Phase::Rolling; ++i) t.tick(.05f);
+        CHECK(t.state().phase == Phase::Rolled && t.state().steps == 5);
+        t.tick(.53f);
+        frame(t, "dice");
+        for (int i = 0; i < 70 && t.state().phase != Phase::Walking; ++i) t.tick(.05f);
+        CHECK(t.state().phase == Phase::Walking);
+        for (int i = 0; i < 20; ++i) t.tick(.05f);
+        frame(t, "drive");
+        const auto moving = t.state().save();
+        t.key(SDLK_C);
+        frame(t, "switch-board");
+        t.key(SDLK_C);
+        CHECK(t.inCity() && t.state().save() == moving);
+        for (int i = 0; i < 95 && t.state().phase != Phase::Offer; ++i) t.tick(.05f);
+        CHECK(t.state().position() == 5 && t.state().phase == Phase::Offer);
+        t.tick(.52f);
+        frame(t, "city-offer");
+        click(t, 762, 731);
+        CHECK(t.state().phase == Phase::Ending && t.state().deeds[5].owner == 0);
+        t.tick(.39f);
+        frame(t, "worksite");
+        t.tick(.92f);
+        frame(t, "built");
+        const auto completed = t.state().save();
+        t.key(SDLK_V);
+        CHECK(t.inReplay());
+        t.scrub({1358, 775});
+        frame(t, "city-replay");
+        t.key(SDLK_ESCAPE);
+        CHECK(t.state().save() == completed);
+        t.tick(2.9f);
+        CHECK(t.state().turn == 1);
+        t.tick(.6f);
+        frame(t, "new-driver");
+        for (int i = 0; i < 2; ++i) t.key(SDLK_W);
+        t.tick(.86f);
+        frame(t, "night-drive");
+        t.key(SDLK_W);
+        t.tick(.45f);
+        frame(t, "rain");
+        t.key(SDLK_W);
+        t.tick(.44f);
+        frame(t, "snow");
+        // Every route shares its spatial layout with ray picking and animation.
+        for (int map = 0; map < 3; ++map) {
+            Game match(123, map);
+            CityDirector rig;
+            rig.rig.goal.yaw = .77f;
+            rig.update(match, 2.f, 2.f, 0, 0, 3.f, -1, 1, false);
+            for (int i = 0; i < match.size(); ++i) {
+                auto pos = rig.frame.view.project(plotPoint(i, match.size()) + glm::vec3(0, .12f, 0));
+                CHECK(rig.pick(match, {pos.x, pos.y}) == i);
+            }
+        }
+    }
+    void campaign() {
+        for (int map = 0; map < 3; ++map) {
+            Game test(102 + map, map, 2 + 3 * map, 1, true, true, true);
+            test.difficulty = map;
+            Table t(renderer, test);
+            t.key(SDLK_C);
+            t.tick(.1f);
+            CHECK(t.inCity());
+            frame(t);
+            bool visited = false;
+            for (int k = 0; k < 12000 && t.state().phase != Phase::Over; ++k) {
+                const auto& g = t.state();
+                if (k % 97 == 0) {
+                    auto restored = Game::load(g.save());
+                    CHECK(restored && restored->save() == g.save());
+                }
+                if (g.automatic()) {
+                    t.tick(8.f);
+                    continue;
+                }
+                if (t.page() == Page::Result) {
+                    t.key(SDLK_SPACE);
+                    continue;
+                }
+                switch (g.phase) {
+                case Phase::Ready: t.key(SDLK_SPACE); break;
+                case Phase::Offer:
+                    if (!visited) {
+                        frame(t);
+                        visited = true;
+                    }
+                    t.key(g.canBuy() && g.current().cash > 3500 ? SDLK_SPACE : SDLK_P);
+                    break;
+                case Phase::Auction: t.key(SDLK_P); break;
+                case Phase::Card:
+                    t.tick(1);
+                    t.key(SDLK_SPACE);
+                    break;
+                case Phase::Defense: click(t, 480, 618); break;
+                case Phase::Deal: click(t, 520, 728); break;
+                case Phase::Lottery: t.key(SDLK_ESCAPE); break;
+                case Phase::Debt:
+                    click(t, 684, 667);
+                    click(t, 833, 538);
+                    break;
+                default: throw std::runtime_error("Unexpected manual phase in campaign");
+                }
+            }
+            const auto& end = t.state();
+            CHECK(t.inCity() && end.phase == Phase::Over && end.champion >= 0 && Game::load(end.save()));
+            frame(t);
+            std::cout << "3D board " << map << ", seats " << end.count() << ", day " << end.day << ", winner "
+                      << end.champion + 1 << "\n";
+        }
+    }
     void title() {
         Table t(renderer, Game(8));
         t.openMenu(false);
@@ -683,6 +881,10 @@ struct Harness {
 
 int main(int argc, char** argv) try {
     Harness test(argc > 2 && std::string_view(argv[2]) == "--small");
+    if (argc == 2 && std::string_view(argv[1]) == "--campaign") {
+        test.campaign();
+        return 0;
+    }
     if (argc > 1) {
         test.shots = be::fromUtf8(argv[1]);
         fs::create_directories(test.shots);
@@ -695,6 +897,11 @@ int main(int argc, char** argv) try {
         test.marketReel();
         return 0;
     }
+    if (argc > 2 && std::string_view(argv[2]) == "--city-reel") {
+        test.marketReel(true);
+        return 0;
+    }
+    test.cityPlay();
     test.expansion();
     test.title();
     test.pacing();

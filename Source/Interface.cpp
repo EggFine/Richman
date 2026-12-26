@@ -196,6 +196,15 @@ void Table::changed(const Game& before) {
             burstTile = i;
             burst = 1.f;
         }
+    if (before.turn != g.turn || g.phase != before.phase) director.selected = -1;
+    for (int i = 0; i < g.size(); ++i) {
+        const auto& old = before.deeds[i];
+        const auto& d = g.deeds[i];
+        if (d.owner >= 0 && (old.owner != d.owner || old.level < d.level || old.use != d.use)) {
+            buildPlot = i;
+            buildTime = 0;
+        }
+    }
     if (audio) audio->transition(before, g, self());
     remember();
     if (g.phase != Phase::Walking) checkpoint();
@@ -237,6 +246,27 @@ void Table::advanceTurn() {
 }
 
 void Table::tick(float seconds) {
+    simulate(seconds);
+    if (atTitle) return;
+    const bool frozen = (!online() && overlay != Page::Board) || (replaying() && !running);
+    if (!frozen) {
+        cityClock += seconds * (replaying() ? rate : 1);
+        buildTime = std::min(1.f, buildTime + seconds * (replaying() ? rate : 1) / 1.23f);
+    }
+    if (!cityMode) {
+        if (audio) audio->flat();
+        return;
+    }
+    director.update(g, seconds, cityClock, std::clamp(elapsed / duration(), 0.f, 1.f), animation.value(1),
+                    turnTime, buildPlot, buildTime, frozen);
+    if (audio) {
+        const auto& f = director.frame;
+        const auto line = glm::normalize(f.view.eye - f.view.focus);
+        const auto location = f.view.focus + line * 7.f;
+        audio->position(location, line, f.driver);
+    }
+}
+void Table::simulate(float seconds) {
     time += seconds;
     if (painted != page()) {
         painted = page();
@@ -250,14 +280,6 @@ void Table::tick(float seconds) {
     for (int i = 0; i < g.size(); ++i)
         hover[i] =
             std::lerp(hover[i], page() == Page::Board && hot(square(i)) ? 1.f : 0.f, 1 - std::exp(-16 * seconds));
-    if (page() == Page::City) {
-        auto smooth = [&](float& value, float goal) {
-            value = std::lerp(value, goal, 1 - std::exp(-11 * seconds));
-            if (std::abs(value - goal) < .001f) value = goal;
-        };
-        smooth(cityYaw, yawGoal);
-        smooth(zoom, zoomGoal);
-    }
     if (replaying()) {
         playbackTick(seconds);
         syncSound();
@@ -291,17 +313,25 @@ void Table::tick(float seconds) {
 }
 
 bool Table::clickable() const {
-    return buttons.hit(mouse.x, mouse.y).has_value();
+    return buttons.hit(mouse.x, mouse.y).has_value() ||
+           (cityMode && page() == Page::Board && !replaying() && director.pick(g, {mouse.x, mouse.y}) >= 0);
 }
 
 void Table::click(Point at) {
     pointer(at);
-    dragX = page() == Page::City && Rect{73, 119, 1254, 616}.contains(at) ? at.x : -1;
+    dragX = -1;
     if (replaying() && at.x >= 918 && at.x <= 1363 && at.y >= 752 && at.y <= 794) {
         scrub(at);
         return;
     }
-    if (auto b = buttons.hit(at.x, at.y)) act(b->action, b->value);
+    if (auto b = buttons.hit(at.x, at.y)) {
+        act(b->action, b->value);
+        return;
+    }
+    if (cityMode && page() == Page::Board && !replaying() && Rect{18, 18, 864, 864}.contains(at)) {
+        dragX = at.x;
+        cityFocus(director.pick(g, {at.x, at.y}));
+    }
 }
 
 void Table::scroll(int direction) {
@@ -309,7 +339,7 @@ void Table::scroll(int direction) {
         replayAction(MoveTape, -direction);
         return;
     }
-    if (page() == Page::City) {
+    if (cityMode && page() == Page::Board) {
         marketAction(CityZoom, -direction);
         return;
     }
@@ -454,6 +484,7 @@ void Table::act(Action action, int value) {
                 seats = g.count();
                 sprint = g.race;
                 mode = g.skills ? 2 : g.advanced ? 1 : 0;
+                challenge = g.difficulty;
             }
             newGame();
             return;
@@ -560,6 +591,10 @@ void Table::primary() {
 
 void Table::key(SDL_Keycode k) {
     if (replaying()) {
+        if (k == SDLK_C) {
+            toggleCity();
+            return;
+        }
         if (k == SDLK_ESCAPE) replayAction(ReplayExit, 0);
         if (k == SDLK_SPACE) replayAction(Playback, 0);
         if (k == SDLK_RIGHT || k == SDLK_LEFT) replayAction(MoveTape, k == SDLK_RIGHT ? 1 : -1);
@@ -586,9 +621,27 @@ void Table::key(SDL_Keycode k) {
         act(Close);
         return;
     }
-    if (page() == Page::City && (k == SDLK_LEFT || k == SDLK_RIGHT)) {
+    if (cityMode && page() == Page::Board && (k == SDLK_LEFT || k == SDLK_RIGHT)) {
         act(RotateCity, k == SDLK_LEFT ? -1 : 1);
         return;
+    }
+    if (cityMode && page() == Page::Board) {
+        if (k == SDLK_UP || k == SDLK_DOWN) {
+            act(CityZoom, k == SDLK_UP ? 1 : -1);
+            return;
+        }
+        if (k == SDLK_HOME) {
+            act(OrbitHome);
+            return;
+        }
+        if (k == SDLK_X) {
+            act(FollowCity);
+            return;
+        }
+        if (k == SDLK_W) {
+            act(Daylight);
+            return;
+        }
     }
     if (page() == Page::Auction && k == SDLK_P && g.canBid(self()) && !observer()) {
         act(AuctionBid, 0);
@@ -623,6 +676,7 @@ void Table::key(SDL_Keycode k) {
             route = g.map;
             blueprint = g.layout;
             mode = g.skills ? 2 : g.advanced ? 1 : 0;
+            challenge = g.difficulty;
             seats = g.count();
             sprint = g.race;
             act(Reset);

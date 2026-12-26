@@ -22,7 +22,8 @@ enum class Move {
     Defend,
     Shop,
     UseItem,
-    Develop
+    Develop,
+    Counter
 };
 struct Order {
     Move type{};
@@ -41,7 +42,7 @@ class Lan {
     Lan();
     ~Lan();
     bool host(int map, int capacity, bool race, unsigned short port = gamePort, bool advanced = false,
-              bool skills = false, std::string pin = {});
+              bool skills = false, std::string pin = {}, int difficulty = 1);
     bool join(const std::string& ip, unsigned short port = gamePort, bool watch = false, std::string pin = {});
     bool watching() const;
     bool reconnect();
