@@ -21,7 +21,7 @@ export const zh: Translations = {
   // === 主界面 ===
   app: {
     title: 'RICHMAN',
-    version: 'v5',
+    version: 'v5 遗产版',
     dayLabel: '第 {day} 天',
     drawIn: '开奖倒计时 {days}天',
     centralPark: '中央公园',
@@ -304,4 +304,3 @@ export const zh: Translations = {
     cantAffordRent: (name, amount) => `⚠️ ${name} 无法支付 $${amount} 租金，进入债务危机!`,
   },
 };
-

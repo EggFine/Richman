@@ -308,7 +308,7 @@ function App() {
             <h1 className="text-xl sm:text-5xl font-black text-transparent bg-clip-text bg-gradient-to-r from-yellow-400 to-pink-500 drop-shadow-lg tracking-wider">
             {t.app.title}
             </h1>
-            <span className="text-[10px] sm:text-2xl text-slate-500 font-mono">{t.app.version}</span>
+            <span className="whitespace-nowrap rounded-md border border-amber-400/30 bg-amber-400/10 px-1.5 py-0.5 text-[10px] sm:text-sm font-semibold text-amber-200">{t.app.version}</span>
         </div>
         
         <div className="flex items-center gap-2 sm:gap-3">

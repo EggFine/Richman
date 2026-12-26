@@ -1,0 +1,27 @@
+大富翁 RICHMAN 8
+Windows x64
+
+请先完整解压，再双击 Richman.exe。请把 Assets 和 Licenses 文件夹留在程序旁边。
+
+单人游戏
+从主菜单选择“开始游戏”，选择地图、人数和赛制，其余席位由 AI 补齐。进度保存在 %APPDATA%\bEngine\Richman\game.sav，下次启动可选择“继续游戏”。
+
+局域网联机
+所有玩家运行同一版本，在可信局域网内按 N 打开房间界面。房主选择 2 至 8 个总席位，其他玩家输入房主的 IPv4 地址加入。使用 TCP 28463。等朋友都加入后再开局，空位由 AI 补齐。掉线后由 AI 接手，本局不能重连。房主退出则联机结束。联机不覆盖单机存档。
+
+操作
+空格或 Enter 掷骰、继续、确认。按 P 放弃买地，K 使用出狱卡。
+S 股票，A 资产，L 彩票，Tab 排行，H 记录。
+F 切换舒缓、常规、快速、单步。联机时由房主控制节奏。
+G 切换中英文，M 切换音效，F11 切换全屏，Esc 返回或打开设置。
+
+源码和更新
+https://github.com/EggFine/Richman
+https://github.com/EggFine/Richman/releases
+
+English
+Extract the entire archive, keep Assets and Licenses next to Richman.exe, and run the executable.
+Press G for English. Press Space to roll or continue, F to change pace, and Esc to open settings.
+For LAN play use the same build on a trusted network. Press N, host or join by IPv4 on TCP 28463.
+Wait for everyone before starting. AI fills empty seats and takes over disconnected seats.
+There is no mid-game reconnect. The match ends when the host leaves.

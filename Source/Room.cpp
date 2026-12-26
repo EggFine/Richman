@@ -1,0 +1,253 @@
+#include "Table.hpp"
+#include <algorithm>
+
+namespace rich {
+using enum Action;
+
+std::string Table::name(int i) const {
+    constexpr Label actors[]{{"阿柴", "Shiba"}, {"猫老板", "Boss Cat"}, {"小青蛙", "Froggy"}, {"紫兔", "Bunny"},
+                             {"橘虎", "Tiger"}, {"胖达", "Panda"},      {"小桃", "Peach"},    {"棕熊", "Bear"}};
+    if (i == self()) return tr("你", "You");
+    if (g.players[i].bot) return std::string(actors[i](g.english));
+    return tr("玩家 ", "Player ") + number(i + 1);
+}
+
+void Table::resetView() {
+    burst = landTime = turnTime = elapsed = flash = 0;
+    burstTile = -1;
+    hover = {};
+    picks = {};
+    spectatorCard = false;
+    stock = offset = selected = 0;
+    increment = quantity = 1;
+    show(Page::Board);
+}
+
+void Table::leaveRoom() {
+    lan.leave();
+    if (solo) {
+        g = std::move(*solo);
+        solo.reset();
+        atTitle = fromTitle;
+    }
+    route = g.map;
+    seats = g.count();
+    sprint = g.race;
+    resetView();
+}
+
+void Table::network() {
+    if (lan.status() == Lan::Status::Offline) return;
+    const bool playing = online();
+    const Game before = g;
+    const auto was = lan.status();
+    const bool updated = lan.poll(g);
+    if (lan.status() == Lan::Status::Offline) {
+        if (solo) {
+            g = std::move(*solo);
+            solo.reset();
+            atTitle = fromTitle;
+            resetView();
+        }
+        show(Page::Room);
+        return;
+    }
+    if (was != lan.status()) buttons.clear();
+    if (!updated) return;
+    if (!playing && online()) {
+        solo = before;
+        startSession();
+        return;
+    }
+    if (before.players[self()].tickets.size() < g.players[self()].tickets.size()) {
+        picks = {};
+        offset = 0;
+    }
+    if (overlay == Page::Assets) scroll(0);
+    changed(before);
+}
+
+void Table::roomAction(Action action, int value) {
+    const bool idle = lan.status() == Lan::Status::Offline;
+    editing = false;
+    switch (action) {
+    case Rooms:
+        route = g.map;
+        seats = g.count();
+        sprint = g.race;
+        show(Page::Room);
+        break;
+    case Route:
+        if (idle) route = value;
+        break;
+    case Seats:
+        if (idle) seats = std::clamp(seats + value, 2, maxPlayers);
+        break;
+    case Race:
+        if (idle) sprint = !sprint;
+        break;
+    case Local:
+        if (idle) {
+            if (atTitle && !resumable)
+                newGame();
+            else {
+                resetFromRoom = true;
+                show(Page::Reset);
+            }
+        }
+        break;
+    case Host:
+        if (idle && lan.host(route, seats, sprint, preferredPort)) address = Lan::address();
+        break;
+    case Join:
+        if (idle) lan.join(ip, preferredPort);
+        break;
+    case EditIP: editing = idle; break;
+    case Launch:
+        if (lan.owner()) {
+            const Game before = g;
+            if (lan.start(g, std::random_device{}())) {
+                solo = before;
+                startSession();
+            }
+        }
+        break;
+    case Leave: leaveRoom(); break;
+    default: break;
+    }
+}
+
+void Table::roomKey(SDL_Keycode k) {
+    if (lan.status() != Lan::Status::Offline) return;
+    if (atTitle && !lanMenu) {
+        if (k == SDLK_RETURN) act(Local);
+        return;
+    }
+    if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+        act(Join);
+        return;
+    }
+    if (k == SDLK_BACKSPACE && !ip.empty()) {
+        ip.pop_back();
+        editing = true;
+    }
+    if (k == SDLK_DELETE) {
+        ip.clear();
+        editing = true;
+    }
+    if (ip.size() >= 15) return;
+    if (k >= SDLK_0 && k <= SDLK_9)
+        ip.push_back(char('0' + k - SDLK_0));
+    else if (k >= SDLK_KP_1 && k <= SDLK_KP_9)
+        ip.push_back(char('1' + k - SDLK_KP_1));
+    else if (k == SDLK_KP_0)
+        ip += '0';
+    else if (k == SDLK_PERIOD || k == SDLK_KP_PERIOD)
+        ip += '.';
+    else
+        return;
+    editing = true;
+}
+
+void Table::roomView() {
+    const bool idle = lan.status() == Lan::Status::Offline;
+    const bool single = atTitle && !lanMenu && idle;
+    panel({232, 64, 936, single ? 610.f : 765.f},
+          atTitle ? (single ? tr("单人游戏", "Single player") : tr("局域网联机", "LAN game"))
+                  : tr("地图与局域网", "Game room"),
+          House);
+    if (idle) {
+        text(tr("选择地图", "Map"), 281, 183, 21, grey, 0);
+        for (int i = 0; i < 3; ++i) {
+            const float x = 278.f + 289 * i;
+            Rect b{x, 216, 266, 134};
+            hit(b, Route, i);
+            frame(b, 21, i == route ? rgb(0xffe595) : ice, 5, hot(b) ? blue : ink);
+            if (i == 0)
+                models.building(r, 1, {x + 55, 276 + slide}, 96);
+            else
+                r.image(i == 1 ? "train" : "islet", {x + 9, 231 + slide, 94, 94});
+            text(routes[i](g.english), x + 102, 257, 23, ink, 0, 155);
+            text(number(Money(maps[i].size())) + tr(" 格", " spaces"), x + 102, 300, 19, grey, 0);
+        }
+        const Label descriptions[]{
+            {"经典地产对决，保留原版城市和特殊格。", "The original cities and classic property rules."},
+            {"快线直达对站，银行发放利息，保险可免一次租金。",
+             "Express trains, savings interest and single-use rent shields."},
+            {"收集路桥费奖池，乘快线环岛，落在加速格再走三步。",
+             "Island express, toll jackpots and three-space boosts."}};
+        text(descriptions[route](g.english), 700, 387, 20, grey, .5f, 840);
+        text(tr("总席位", "Seats"), 282, 459, 21, ink, 0);
+        button({389, 435, 62, 48}, "-", Seats, ice, seats > 2, -1);
+        text(number(seats), 502, 456, 29);
+        button({553, 435, 62, 48}, "+", Seats, ice, seats < 8, 1);
+        button({654, 435, 467, 48},
+               sprint ? tr("限时赛   30 天比总资产", "Sprint   Net worth after 30 days")
+                      : tr("经典赛   最后幸存者获胜", "Classic   Last player standing"),
+               Race, white, true, 0, 19);
+        if (single) {
+            button({484, 527, 432, 65}, tr("开始游戏", "Start game"), Local, gold);
+            text(tr("其他席位将由电脑控制", "The computer controls the other seats."), 700, 630, 18, grey);
+            return;
+        }
+        if (!atTitle)
+            button({280, 527, 396, 65}, tr("单机开局", "Play offline"), Local, ice);
+        else
+            text(tr("房主选择地图、人数和赛制", "Hosts choose the map, seats and rules."), 282, 558, 19, grey, 0,
+                 399);
+        button({699, 527, 422, 65}, tr("创建局域网房间", "Host LAN game"), Host);
+        text(tr("空位由 AI 补齐。联机对局与单机存档分开。",
+                "AI fills open seats. LAN games leave your solo save intact."),
+             700, 628, 18, grey);
+        const Rect field{280, 676, 513, 63};
+        hit(field, EditIP);
+        frame(field, 14, white, 2, editing ? blue : grey);
+        text(ip.empty() && !editing ? tr("输入房主的 IPv4 地址", "Enter host IPv4 address")
+                                    : ip + (editing && std::fmod(time, 1.f) < .55f ? "|" : ""),
+             302, 707, 23, ip.empty() ? grey : ink, 0, 463);
+        button({815, 676, 306, 63}, tr("加入房间", "Join room"), Join, green, !ip.empty());
+        const Label messages[]{
+            {"同一可信局域网内使用 TCP 28463", "Use TCP 28463 on a trusted LAN."},
+            {"请输入正确的 IPv4 地址", "Enter a valid IPv4 address."},
+            {"监听失败，请检查端口 28463 是否被占用", "Could not listen on TCP 28463."},
+            {"连接失败，请检查地址和防火墙", "Connection failed. Check the address and firewall."},
+            {"房主已断开，已返回单机进度", "Host disconnected. Your solo game is restored."},
+            {"房间已满或对局已开始", "Room full or game already started."}};
+        text(messages[int(lan.error())](g.english), 700, 781, 18, lan.error() == Lan::Error::None ? grey : red);
+        return;
+    }
+    if (lan.status() == Lan::Status::Connecting) {
+        text(tr("正在连接 ", "Connecting to ") + ip, 700, 430, 30);
+        button({540, 603, 320, 62}, tr("取消", "Cancel"), Leave, ice);
+        return;
+    }
+    text((lan.owner() ? tr("房主地址  ", "Host  ") : tr("已连接  ", "Connected  ")) +
+             (lan.owner() ? (address.empty() ? tr("本机 IPv4", "Local IPv4") : address) : ip),
+         700, 211, 28);
+    text(std::string(routes[lan.route()](g.english)) + "     " +
+             (lan.race() ? tr("限时赛", "Sprint") : tr("经典赛", "Classic")) + "     " + number(lan.connected()) +
+             " / " + number(lan.capacity()),
+         700, 272, 23, grey);
+    for (int i = 0; i < lan.capacity(); ++i) {
+        const float x = 393.f + 205 * (i % 4), y = 381.f + 148 * (i / 4);
+        const bool taken = online() ? !g.players[i].bot : i < lan.connected();
+        box({x - 90, y - 68, 180, 133}, 18, taken ? ice : rgb(0xebe8df));
+        face(i, x, y - 17, 79);
+        const std::string label = i == lan.seat() ? tr("你", "You")
+                                  : i == 0        ? tr("房主", "Host")
+                                  : taken         ? tr("玩家", "Player")
+                                                  : "AI";
+        text(label + " " + number(i + 1), x, y + 39, 18, taken ? team[i] : grey);
+    }
+    text(online() ? tr("联机进行中。房主退出将结束对局。", "Leaving as host ends this match.")
+                  : tr("至少两人连接即可开始，剩余空位由 AI 补齐",
+                       "Start with at least two people. AI fills open seats."),
+         700, 651, 19, grey);
+    button({307, 707, 364, 63}, tr("退出房间", "Leave room"), Leave, white);
+    if (online())
+        button({705, 707, 388, 63}, tr("继续对局", "Resume"), Close);
+    else
+        button({705, 707, 388, 63}, lan.owner() ? tr("开始对局", "Start") : tr("等待房主", "Waiting for host"),
+               Launch, gold, lan.owner() && lan.connected() >= 2);
+}
+} // namespace rich

@@ -21,7 +21,7 @@ export const en: Translations = {
   // === Main Interface ===
   app: {
     title: 'RICHMAN',
-    version: 'v5',
+    version: 'v5 Legacy',
     dayLabel: 'Day {day}',
     drawIn: 'Draw in {days}d',
     centralPark: 'Central Park',
@@ -304,4 +304,3 @@ export const en: Translations = {
     cantAffordRent: (name, amount) => `⚠️ ${name} can't pay $${amount} rent, entering debt crisis!`,
   },
 };
-

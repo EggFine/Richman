@@ -1,0 +1,65 @@
+name: Richman desktop
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths-ignore: ['Web/**', 'Docs/*.png', '**.md', '.github/workflows/deploy.yml']
+  pull_request:
+    paths-ignore: ['Web/**', 'Docs/*.png', '**.md', '.github/workflows/deploy.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Build and test Windows x64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Configure, build, test and install
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do set "VSROOT=%%i"
+          call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          cmake --preset release || exit /b 1
+          cmake --build --preset release || exit /b 1
+          ctest --preset release || exit /b 1
+          cmake --install out/build/release --prefix out/Richman-win64 || exit /b 1
+      - name: Package and launch the extracted game
+        shell: pwsh
+        env:
+          SDL_VIDEO_DRIVER: dummy
+          SDL_RENDER_DRIVER: software
+          SDL_AUDIO_DRIVER: dummy
+        run: |
+          ./Tools/Package.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: out/packages/
+          compression-level: 0
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: windows
+    if: startsWith(github.ref, 'refs/tags/v') && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+      - name: Verify ZIP and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum --check SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" Richman-win64.zip SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "大富翁 Richman $GITHUB_REF_NAME" --notes-file Release.md

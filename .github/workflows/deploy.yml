@@ -1,10 +1,11 @@
 # 自动部署到 GitHub Pages 的工作流
-name: Deploy to GitHub Pages
+name: Legacy web edition (GitHub Pages)
 
 on:
   # 推送到 main 分支时触发
   push:
     branches: ['main']
+    paths: ['Web/**', '.github/workflows/deploy.yml']
   # 允许手动触发工作流
   workflow_dispatch:
 
@@ -35,14 +36,15 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'pnpm'
+          cache-dependency-path: Web/pnpm-lock.yaml
 
       - name: Install dependencies
-        run: pnpm install
+        run: pnpm --dir Web install --frozen-lockfile
 
       - name: Build
-        run: pnpm build
+        run: pnpm --dir Web build
 
       - name: Setup Pages
         uses: actions/configure-pages@v4
@@ -50,7 +52,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: './dist'
+          path: './Web/dist'
 
   # 部署任务
   deploy:
@@ -63,4 +65,3 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
-

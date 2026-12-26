@@ -1,0 +1,484 @@
+#include "Table.hpp"
+#include <SDL3/SDL_main.h>
+#include <iostream>
+#include <thread>
+#include <stdexcept>
+
+using namespace rich;
+#define CHECK(condition)                                                                                         \
+    do {                                                                                                         \
+        if (!(condition)) throw std::runtime_error("line " + std::to_string(__LINE__) + " failed: " #condition); \
+    } while (false)
+
+namespace {
+struct Harness {
+    be::VideoSystem video;
+    be::Window window;
+    be::Renderer2D renderer{window, canvas};
+    be::AudioPlayer audio;
+    fs::path shots;
+
+    explicit Harness(bool small) : window("Richman tests", small ? be::Extent{1120, 720} : canvas) {
+        const auto size = window.pixelSize();
+        auto center = renderer.fromWindow(size.width * .5f, size.height * .5f);
+        CHECK(std::abs(center.x - 700) < 1 && std::abs(center.y - 450) < 1);
+    }
+
+    void frame(Table& t, std::string_view scene = {}) {
+        if (t.page() != Page::Board || t.state().phase == Phase::Offer) t.tick(.18f);
+        t.pointer({-1, -1});
+        t.draw();
+        if (!shots.empty() && !scene.empty()) renderer.capture(shots / (std::string(scene) + ".png"));
+        renderer.present();
+    }
+
+    void click(Table& t, float x, float y) {
+        frame(t);
+        t.pointer({x, y});
+        if (!t.clickable())
+            throw std::runtime_error("Missing target on page " + std::to_string(int(t.page())) + " at " +
+                                     std::to_string(int(x)) + "," + std::to_string(int(y)));
+        t.click({x, y});
+    }
+
+    void reel() {
+        // One uninterrupted turn cycle, at the shipping speed, with a repeatable pair of purchases.
+        unsigned seed = 1;
+        for (; seed < 100000; ++seed) {
+            Game trial(seed, 1, 8, 1, true);
+            trial.roll();
+            if (trial.steps != 5) continue;
+            while (trial.automatic()) trial.advance();
+            if (!trial.choose(true)) continue;
+            while (trial.automatic() && trial.turn < 2 && trial.phase != Phase::Offer) trial.advance();
+            if (trial.turn == 1 && trial.phase == Phase::Offer && trial.position() == 8) break;
+        }
+        CHECK(seed < 100000);
+        Table table(renderer, Game(seed, 1, 8, 1, true));
+        table.openMenu(true);
+        int frameIndex = 0, waiting = 0;
+        auto draw = [&]() {
+            auto old = table.state().phase;
+            const auto steps = table.state().steps;
+            table.tick(1.f / 30);
+            if (old != table.state().phase || steps != table.state().steps)
+                std::cout << frameIndex << " turn " << table.state().turn << " phase " << int(table.state().phase)
+                          << " steps " << table.state().steps << "\n";
+            table.draw();
+            renderer.capture(shots / (std::to_string(frameIndex++) + ".png"));
+            renderer.present();
+        };
+        for (int i = 0; i < 60; ++i) draw();
+        table.key(SDLK_RETURN);
+        for (int i = 0; i < 35; ++i) draw();
+        table.key(SDLK_SPACE);
+        while (table.state().turn != 2 && frameIndex < 1300) {
+            if (!table.state().turn && table.state().phase == Phase::Offer && ++waiting == 49) {
+                std::cout << frameIndex << " purchase\n";
+                table.key(SDLK_RETURN);
+            }
+            draw();
+        }
+        CHECK(table.state().turn == 2 && table.state().deeds[8].owner == 1);
+        for (int i = 0; i < 46; ++i) draw();
+    }
+
+    void title() {
+        Table t(renderer, Game(8));
+        t.openMenu(false);
+        CHECK(t.page() == Page::Menu);
+        frame(t, "menu");
+        click(t, 425, 609);
+        CHECK(t.page() == Page::Settings);
+        click(t, 806, 255);
+        t.key(SDLK_ESCAPE);
+        CHECK(t.page() == Page::Menu && t.state().english);
+        frame(t, "menu-en");
+        t.key(SDLK_G);
+        click(t, 196, 610);
+        CHECK(t.page() == Page::Help);
+        t.key(SDLK_ESCAPE);
+        CHECK(t.page() == Page::Menu);
+        click(t, 274, 515);
+        CHECK(t.page() == Page::Room);
+        frame(t, "menu-lan");
+        t.key(SDLK_ESCAPE);
+        click(t, 280, 408);
+        CHECK(t.page() == Page::Room);
+        frame(t, "menu-solo");
+        click(t, 956, 277);
+        click(t, 580, 454);
+        click(t, 727, 551);
+        CHECK(t.page() == Page::Board && t.state().map == 2 && t.state().count() == 3);
+        t.key(SDLK_SPACE);
+        CHECK(t.state().phase == Phase::Rolling);
+        t.key(SDLK_ESCAPE);
+        click(t, 596, 605);
+        CHECK(t.page() == Page::Menu);
+        const auto prev = t.state().save();
+        t.tick(90);
+        CHECK(t.state().save() == prev);
+        frame(t, "menu-resume");
+        click(t, 267, 460);
+        click(t, 704, 556);
+        CHECK(t.page() == Page::Reset);
+        t.key(SDLK_ESCAPE);
+        CHECK(t.page() == Page::Room);
+        t.key(SDLK_ESCAPE);
+        t.key(SDLK_RETURN);
+        CHECK(t.page() == Page::Board && t.state().save() == prev);
+        t.key(SDLK_ESCAPE);
+        click(t, 596, 605);
+        t.key(SDLK_ESCAPE);
+        CHECK(t.page() == Page::Quit);
+        t.key(SDLK_RETURN);
+        CHECK(t.quitting());
+    }
+
+    void pacing() {
+        Game g(53, 1, 8, 1);
+        g.turn = 1;
+        Table t(renderer, g);
+        t.tick(1.8f);
+        CHECK(t.state().phase == Phase::Ready && t.state().log.size() == 1);
+        frame(t, "ai-turn");
+        t.tick(.4f);
+        CHECK(t.state().phase == Phase::Trading && t.state().dice == Dice{});
+        frame(t, "ai-trading");
+        t.tick(2.2f);
+        CHECK(t.state().phase == Phase::Rolling && t.state().log.back().type != Event::Roll);
+        t.tick(1.4f);
+        CHECK(t.state().phase == Phase::Rolling);
+        t.tick(.18f);
+        CHECK(t.state().phase == Phase::Rolled && t.state().log.back().type == Event::Roll);
+        frame(t, "ai-result");
+        t.tick(1.65f);
+        CHECK(t.state().position() == 0 && t.state().phase == Phase::Rolled);
+        t.tick(.3f);
+        CHECK(t.state().phase == Phase::Walking);
+        t.tick(.30f);
+        CHECK(t.state().position() == 0);
+        t.tick(.05f);
+        CHECK(t.state().position() == 1);
+        while (t.state().phase == Phase::Walking) t.tick(.36f);
+        CHECK(t.state().phase == Phase::Arrived);
+        t.tick(.95f);
+        CHECK(t.state().phase == Phase::Arrived);
+        frame(t, "ai-arrived");
+
+        g.phase = Phase::Offer;
+        g.players[1].space = 8;
+        Table ai(renderer, g);
+        ai.tick(2.f);
+        CHECK(ai.state().deeds[8].owner < 0);
+        frame(ai, "ai-offer");
+        ai.tick(.45f);
+        CHECK(ai.state().phase == Phase::Ending && ai.state().deeds[8].owner == 1);
+        ai.tick(2.2f);
+        CHECK(ai.state().turn == 1);
+        frame(ai, "ai-purchase");
+        ai.tick(.4f);
+        CHECK(ai.state().turn == 2);
+        for (int i = 0; i < 3; ++i) ai.key(SDLK_F);
+        CHECK(ai.state().pace == Pace::Step);
+        const auto save = ai.state().save();
+        ai.tick(70);
+        CHECK(ai.state().save() == save);
+        ai.key(SDLK_SPACE);
+        CHECK(ai.state().phase == Phase::Trading);
+        ai.tick(30);
+        CHECK(ai.state().phase == Phase::Trading);
+        frame(ai, "ai-step");
+        ai.key(SDLK_SPACE);
+        ai.tick(2);
+        ai.tick(8);
+        CHECK(ai.state().phase == Phase::Rolled);
+        ai.key(SDLK_SPACE);
+        CHECK(ai.state().phase == Phase::Walking);
+    }
+
+    void flow() {
+        const auto sandbox = fs::temp_directory_path() / ("richman-test-" + std::to_string(SDL_GetTicksNS()));
+        CHECK(fs::create_directory(sandbox));
+        const auto save = sandbox / "game.sav";
+        Table t(renderer, Game(17), save, &audio);
+        frame(t, "board");
+        click(t, 1350, 66);
+        CHECK(t.page() == Page::Settings);
+        frame(t, "settings");
+        click(t, 803, 256);
+        CHECK(t.state().english);
+        click(t, 670, 530);
+        frame(t, "rules");
+        t.key(SDLK_ESCAPE);
+        t.key(SDLK_ESCAPE);
+        frame(t, "english");
+        CHECK(t.page() == Page::Board);
+        click(t, 398, 73);
+        CHECK(t.page() == Page::Info);
+        t.key(SDLK_ESCAPE);
+        click(t, 981, 597);
+        CHECK(t.page() == Page::Stocks);
+        click(t, 300, 314);
+        click(t, 979, 497);
+        click(t, 866, 733);
+        CHECK(t.state().players[0].shares[2] == 10);
+        frame(t, "market-en");
+        click(t, 1041, 728);
+        CHECK(t.state().players[0].cash == 15000);
+        t.key(SDLK_ESCAPE);
+        t.key(SDLK_G);
+        click(t, 1286, 604);
+        CHECK(t.page() == Page::Lotto);
+        click(t, 376, 371);
+        click(t, 520, 371);
+        click(t, 1025, 371);
+        click(t, 745, 469);
+        CHECK(t.state().players[0].tickets.size() == 1);
+        click(t, 462, 459);
+        frame(t, "lottery");
+        click(t, 1062, 108);
+        CHECK(t.page() == Page::Board);
+        click(t, 437, 644);
+        CHECK(t.state().phase == Phase::Rolling);
+        auto restored = Game::load(be::readFile(save, 256 * 1024));
+        CHECK(restored && t.state().save() == restored->save() && !t.failed());
+        t.key(SDLK_ESCAPE);
+        t.tick(2);
+        CHECK(t.state().phase == Phase::Rolling);
+        t.key(SDLK_ESCAPE);
+        for (int i = 0; i < 150 && (t.state().phase != Phase::Ready || t.state().turn); ++i) {
+            t.tick(.55f);
+            if (t.state().turn) continue;
+            if (t.state().phase == Phase::Offer) t.key(SDLK_SPACE);
+            if (t.state().phase == Phase::Card) t.key(SDLK_RETURN);
+            if (t.state().phase == Phase::Lottery) t.key(SDLK_ESCAPE);
+        }
+        CHECK(t.page() == Page::Board && !t.state().turn && t.state().day == 2);
+        t.key(SDLK_H);
+        frame(t, "history");
+        t.key(SDLK_ESCAPE);
+        t.key(SDLK_R);
+        click(t, 798, 533);
+        CHECK(t.state().day == 1 && t.state().players[0].tickets.empty());
+        CHECK(!t.failed());
+        fs::remove(save);
+        fs::remove(sandbox / "settings.txt");
+        fs::remove(sandbox);
+    }
+
+    void decisions() {
+        Game g(8);
+        g.players[0].space = 11;
+        g.players[1].space = 26;
+        g.phase = Phase::Offer;
+        g.deeds[18] = {1, 2, false};
+        g.deeds[25] = {1, 1, true};
+        g.deeds[6] = {0, 0, false};
+        g.players[0].keys = 1;
+        Table t(renderer, g);
+        frame(t, "offer");
+        click(t, 543, 655);
+        CHECK(t.state().deeds[11].owner == 0 && t.state().current().cash == 13400);
+        g = t.state();
+        g.phase = Phase::Ready;
+        for (int i : {1, 3, 5, 8, 9, 12, 15}) g.deeds[i] = {0, 1, false};
+        for (int n = 0; n < 4; ++n) {
+            g.phase = Phase::Ending;
+            g.advance();
+            g.advance();
+            while (g.automatic()) g.advance();
+            if (g.phase == Phase::Over) throw std::runtime_error("early bankruptcy in fixture");
+        }
+        Table portfolio(renderer, g);
+        frame(portfolio, "midgame");
+        Game same = portfolio.state();
+        same.players[1].space = same.players[0].space;
+        Table sharing(renderer, same);
+        frame(sharing, "sharing");
+        portfolio.key(SDLK_S);
+        frame(portfolio, "market");
+        portfolio.key(SDLK_ESCAPE);
+        portfolio.key(SDLK_A);
+        frame(portfolio, "assets");
+        click(portfolio, 750, 348);
+        CHECK(portfolio.state().deeds[1].mortgaged);
+        click(portfolio, 760, 355);
+        CHECK(!portfolio.state().deeds[1].mortgaged);
+        click(portfolio, 1097, 357);
+        CHECK(portfolio.state().deeds[1].owner == -1);
+        click(portfolio, 813, 748);
+        frame(portfolio, "page-2");
+        portfolio.key(SDLK_ESCAPE);
+        click(portfolio, 577, 73);
+        frame(portfolio, "tile");
+    }
+
+    void roomPair() {
+        Table owner(renderer, Game(88), {}, nullptr, 0);
+        owner.key(SDLK_N);
+        click(owner, 690, 264);
+        click(owner, 906, 558);
+        CHECK(owner.connected() && owner.roomPort() != 0);
+        Table guest(renderer, Game(99), {}, nullptr, owner.roomPort());
+        guest.key(SDLK_N);
+        for (char c : std::string("127.0.0.1")) guest.key(SDL_Keycode(c));
+        click(guest, 937, 706);
+        for (int i = 0; i < 24; ++i) {
+            owner.tick(.01f);
+            guest.tick(.01f);
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        CHECK(owner.connected() && guest.connected());
+        frame(owner, "lobby");
+        click(owner, 926, 740);
+        auto step = [&]() {
+            owner.tick(.09f);
+            guest.tick(.09f);
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        };
+        for (int i = 0; i < 20 && guest.page() != Page::Board; ++i) step();
+        CHECK(owner.state().map == 1 && guest.state().map == 1 && !guest.state().players[1].bot);
+        guest.key(SDLK_SPACE);
+        step();
+        CHECK(owner.state().phase == Phase::Ready);
+        for (int i = 0; i < 650 && guest.state().day == 1; ++i) {
+            auto& next = owner.state().turn ? guest : owner;
+            if (next.page() == Page::Lotto)
+                next.key(SDLK_ESCAPE);
+            else if (!next.state().automatic())
+                next.key(SDLK_SPACE);
+            step();
+        }
+        CHECK(owner.state().day == 2 && guest.state().day == 2);
+        CHECK(owner.state().save(true) == guest.state().save(true));
+        guest.key(SDLK_N);
+        click(guest, 496, 735);
+        for (int i = 0; i < 20 && !owner.state().players[1].bot; ++i) step();
+        CHECK(!guest.connected() && guest.state().map == 0 && owner.state().players[1].bot);
+        owner.key(SDLK_N);
+        click(owner, 483, 732);
+        CHECK(!owner.connected() && owner.state().map == 0);
+    }
+
+    void routes() {
+        Table table(renderer, Game(31));
+        click(table, 657, 175);
+        CHECK(table.page() == Page::Room);
+        click(table, 693, 269);
+        for (int i = 0; i < 6; ++i) click(table, 586, 459);
+        click(table, 806, 452);
+        frame(table, "room");
+        click(table, 430, 557);
+        CHECK(table.page() == Page::Reset);
+        click(table, 836, 533);
+        CHECK(table.state().count() == 8 && table.state().size() == 40 && table.state().race);
+        table.tick(.88f);
+        frame(table, "tour");
+        click(table, 1287, 224);
+        CHECK(table.page() == Page::Ranking);
+        frame(table, "ranking");
+        table.key(SDLK_TAB);
+        CHECK(table.page() == Page::Board);
+        table.key(SDLK_SPACE);
+        table.tick(.25f);
+        frame(table, "tumble");
+        table.tick(1.35f);
+        frame(table, "roll-result");
+        table.tick(1.88f);
+        table.tick(.15f);
+        frame(table, "hop");
+        Game coast(17, 2, 6, 1);
+        for (int i = 0; i < 6; ++i) {
+            coast.players[i].space = i * 6;
+            coast.deeds[std::array{1, 3, 5, 8, 10, 13}[i]] = {i, i, false};
+        }
+        Table beach(renderer, coast);
+        beach.tick(.5f);
+        frame(beach, "islands");
+        const auto b = cell(13, 36);
+        click(beach, b.x + 28, b.y + 30);
+        CHECK(beach.page() == Page::Info);
+        frame(beach, "tower");
+        beach.key(SDLK_ESCAPE);
+        beach.key(SDLK_N);
+        CHECK(beach.page() == Page::Room);
+        beach.key(SDLK_1);
+        beach.key(SDLK_RETURN);
+        CHECK(!beach.connected());
+        beach.key(SDLK_ESCAPE);
+        CHECK(beach.state().count() == 6);
+    }
+
+    void events() {
+        Game weekly(11);
+        CHECK(weekly.buyTicket({1, 2, 3}));
+        weekly.untilDraw = 1;
+        weekly.phase = Phase::Ending;
+        Table receipt(renderer, weekly);
+        receipt.tick(2.7f);
+        CHECK(receipt.page() == Page::Result && receipt.state().untilDraw == 7);
+        const auto after = receipt.state().save();
+        receipt.tick(3);
+        CHECK(receipt.state().save() == after);
+        frame(receipt, "result");
+        receipt.key(SDLK_SPACE);
+        CHECK(receipt.page() == Page::Board);
+
+        Game g(83);
+        g.card = 4;
+        g.target = 18;
+        g.players[0].space = 17;
+        g.phase = Phase::Card;
+        Table t(renderer, g);
+        t.key(SDLK_SPACE);
+        CHECK(t.page() == Page::Card);
+        t.tick(.6f);
+        frame(t, "card");
+        click(t, 740, 650);
+        CHECK(t.state().phase == Phase::Offer && t.state().position() == 18);
+        Game debt(9);
+        debt.players[0].cash = -250;
+        debt.players[0].shares[1] = 10;
+        debt.phase = Phase::Debt;
+        Table crisis(renderer, debt);
+        frame(crisis, "debt");
+        click(crisis, 888, 578);
+        click(crisis, 1054, 673);
+        click(crisis, 1118, 723);
+        CHECK(crisis.page() == Page::Board && crisis.state().phase == Phase::Ending);
+        CHECK(crisis.state().players[0].cash == 100);
+        Table loss(renderer, debt);
+        click(loss, 684, 667);
+        CHECK(loss.page() == Page::Forfeit);
+        click(loss, 833, 538);
+        CHECK(loss.page() == Page::Winner);
+        frame(loss, "winner");
+        click(loss, 770, 665);
+        CHECK(loss.state().phase == Phase::Ready);
+    }
+};
+} // namespace
+
+int main(int argc, char** argv) try {
+    Harness test(argc > 2 && std::string_view(argv[2]) == "--small");
+    if (argc > 1) {
+        test.shots = be::fromUtf8(argv[1]);
+        fs::create_directories(test.shots);
+    }
+    if (argc > 2 && std::string_view(argv[2]) == "--reel") {
+        test.reel();
+        return 0;
+    }
+    test.title();
+    test.pacing();
+    test.flow();
+    test.decisions();
+    test.events();
+    test.routes();
+    test.roomPair();
+    return 0;
+} catch (const std::exception& e) {
+    std::cerr << e.what() << '\n';
+    return 1;
+}

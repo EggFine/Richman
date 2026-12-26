@@ -1,12 +1,8 @@
-<p align="center">
-  <img src="https://img.icons8.com/color/96/rich.png" alt="Richman Logo" width="96" height="96"/>
-</p>
+# 大富翁 v5 网页遗产版
 
-<h1 align="center">🎲 大富翁 RICHMAN v5</h1>
+[在线游玩](https://eggfine.github.io/Richman/) | [返回桌面版](../README.md)
 
-<p align="center">
-  <strong>一款现代化的网页版大富翁桌游</strong>
-</p>
+这里保留原仓库 [3e978da](https://github.com/EggFine/Richman/tree/3e978da58510ed887d89c5125f055182aee55f51) 的 React 版本。游戏规则和浏览器存档格式保持不变。新功能在桌面版开发。
 
 <p align="center">
   <a href="./README.md">🇬🇧 English</a>
@@ -18,7 +14,7 @@
   <img src="https://img.shields.io/badge/Vite-7.2-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite"/>
   <img src="https://img.shields.io/badge/Tailwind_CSS-4.1-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white" alt="Tailwind CSS"/>
   <img src="https://img.shields.io/badge/Framer_Motion-12-0055FF?style=flat-square&logo=framer&logoColor=white" alt="Framer Motion"/>
-  <img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="License"/>
+  <img src="https://img.shields.io/badge/License-Apache_2.0-green?style=flat-square" alt="License"/>
 </p>
 
 ---
@@ -53,7 +49,7 @@
 
 ### 📈 股票市场
 
-在 6 家模拟中国公司中进行股票交易，体验真实的价格波动：
+可交易 12 家模拟公司的股票，以下是其中 6 家。
 
 | 公司 | 行业 | 波动性 |
 |------|------|--------|
@@ -147,15 +143,15 @@
 ## 🚀 快速开始
 
 ### 环境要求
-- Node.js 18+
-- pnpm（推荐）
+- Node.js 22
+- pnpm 9
 
 ### 安装
 
 ```bash
 # 克隆仓库
-git clone https://github.com/yourusername/richman.git
-cd richman
+git clone https://github.com/EggFine/Richman.git
+cd Richman/Web
 
 # 安装依赖
 pnpm install
@@ -179,7 +175,7 @@ pnpm preview
 ## 📁 项目结构
 
 ```
-richman/
+Richman/Web/
 ├── src/
 │   ├── components/          # React 组件
 │   │   ├── GameBoard.tsx    # 主游戏棋盘
@@ -257,7 +253,7 @@ richman/
 
 ## 📋 更新日志
 
-### v5.0（最新版本）
+### v5.0
 - ✅ **命运与机会卡片系统** - 36 张独特卡牌，精美翻转动画
 - ✅ **出狱自由卡** - 可收集保存的免罪金牌
 - ✅ **AI 智能炒股** - 趋势分析、止盈止损策略
@@ -300,7 +296,7 @@ richman/
 
 ## 📄 开源协议
 
-本项目采用 MIT 许可证 - 详见 [LICENSE](LICENSE) 文件。
+见仓库的 [Apache 2.0 许可证](../LICENSE)。
 
 ---
 
@@ -319,5 +315,3 @@ richman/
 <p align="center">
   用 🎲 和 ☕ 制作
 </p>
-
-

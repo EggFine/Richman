@@ -1,310 +1,116 @@
-<p align="center">
-  <img src="https://img.icons8.com/color/96/rich.png" alt="Richman Logo" width="96" height="96"/>
-</p>
+# 大富翁 Richman 8
 
-<h1 align="center">🎲 RICHMAN v5</h1>
+[![Windows 构建](https://github.com/EggFine/Richman/actions/workflows/desktop.yml/badge.svg?branch=main)](https://github.com/EggFine/Richman/actions/workflows/desktop.yml)
+[![最新版本](https://img.shields.io/github/v/release/EggFine/Richman)](https://github.com/EggFine/Richman/releases/latest)
+[English](README.en.md)
 
-<p align="center">
-  <strong>A Modern Web-Based Monopoly-Style Board Game</strong>
-</p>
+和朋友在同一局域网里买地、收租、炒股，或独自挑战 AI。Windows 桌面版用 [bEngine](https://github.com/EggFine/bEngine) 绘制 3D 骰子和棋子，支持 2 至 8 个席位、3 张地图和 2 种赛制。
 
-<p align="center">
-  <a href="./README_CHS.md">🇨🇳 简体中文</a>
-</p>
+**[下载 Windows x64 版](https://github.com/EggFine/Richman/releases/latest/download/Richman-win64.zip)**
 
-<p align="center">
-  <img src="https://img.shields.io/badge/React-19.2-61DAFB?style=flat-square&logo=react&logoColor=white" alt="React"/>
-  <img src="https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript"/>
-  <img src="https://img.shields.io/badge/Vite-7.2-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite"/>
-  <img src="https://img.shields.io/badge/Tailwind_CSS-4.1-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white" alt="Tailwind CSS"/>
-  <img src="https://img.shields.io/badge/Framer_Motion-12-0055FF?style=flat-square&logo=framer&logoColor=white" alt="Framer Motion"/>
-  <img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="License"/>
-</p>
+[版本说明与 SHA-256 校验文件](https://github.com/EggFine/Richman/releases/latest) | [在线游玩 v5 网页遗产版](https://eggfine.github.io/Richman/) | [遗产版源码](Web/)
 
----
+![主菜单](Docs/Menu.png)
 
-## ✨ Overview
+## 开始游戏
 
-**RICHMAN v5** is a beautifully crafted, feature-rich Monopoly-style board game built with modern web technologies. Experience the classic real estate trading gameplay with Chinese cities, complete with a dynamic stock market, lottery system, fate & chance cards, and stunning visual effects.
+解压 Windows x64 版后运行 `Richman.exe`，请保留同级的 `Assets` 文件夹。主菜单可以开始单人游戏、加入局域网、查看玩法或调整设置。有未结束的单机存档时，「继续游戏」会显示当前地图和天数。单机对局中按 Esc 可以暂停并返回主菜单。
 
-<p align="center">
-  <em>Roll the dice, buy properties, bankrupt your opponents, and become the ultimate tycoon!</em>
-</p>
+## v5 网页遗产版
 
----
+[直接打开网页](https://eggfine.github.io/Richman/)即可继续游玩原来的 React 版本。源码、锁文件和运行说明保存在 [Web/](Web/README_CHS.md)。网页沿用浏览器本地存档，和桌面版的单机存档互相独立。GitHub Pages 单独部署遗产版。
 
-## 🎮 Features
+## 回合节奏
 
-### 🗺️ Game Board
-- **28-tile board** featuring iconic Chinese cities (Beijing, Shanghai, Hong Kong, etc.)
-- **Property tiers** organized by color groups with escalating values
-- **Special tiles**: Start, Jail, Free Parking, Go to Jail, Fate, Chance, and Lottery stations
+按 F、点击棋盘右上角的速度按钮，或在游戏设置里切换节奏。默认是「舒缓」。每次换人都会展示行动者的名字、头像和当前位置。AI 处理股票和房产后，先显示资金变化，再掷骰。点击对局记录可查看逐笔交易。
 
-### 🏠 Property System
-| Feature | Description |
-|---------|-------------|
-| **Purchase** | Buy unowned properties when you land on them |
-| **Upgrade** | Build up to **5 levels** on your properties |
-| **Rent** | Collect rent from opponents (exponential scaling: `baseRent × 3^level`) |
-| **Mortgage** | Mortgage properties for 50% of base price in emergencies |
-| **Redeem** | Buy back mortgaged properties for 60% of base price |
-| **Sell** | Sell properties at 80% of total value |
+| 节奏 | 行为 |
+| --- | --- |
+| 舒缓 | 换人后 AI 先亮相 2.15 秒。掷骰用时 1.55 秒，点数与目的地显示 1.85 秒，再以每格 0.34 秒移动。抵达后另停 1.15 秒。AI 考虑购置 2.35 秒，结算显示 2.55 秒。 |
+| 常规 | 以舒缓模式的 1.5 倍速度播放 |
+| 快速 | 以舒缓模式的 2.7 倍速度播放 |
+| 单步 | 自动播放掷骰和走格动画。亮相、交易、骰点、抵达、AI 购置和结算会等到按空格或点击「下一步」才继续。 |
 
-### 📈 Stock Market
-Trade shares in 6 simulated Chinese companies with realistic price volatility:
+在自动播放模式也可按空格跳过当前等待。联机对局由房主切换节奏和推进单步，其他玩家仍需自己决定是否买地、升级或交易。
 
-| Company | Industry | Volatility |
-|---------|----------|------------|
-| 🐧 Penguin Tech | Technology | High (15%) |
-| 🛒 Fubo E-commerce | Internet | Medium (12%) |
-| 🍶 Moutai Liquor | Consumer | Low (5%) |
-| 🚗 New Energy Auto | Manufacturing | Very High (25%) |
-| 🏦 Universe Bank | Finance | Very Low (3%) |
-| 💊 Wonder Pharma | Healthcare | High (18%) |
+![骰点与目的地](Docs/Turn.png)
 
-- Daily price fluctuations based on volatility
-- Historical price charts with sparklines
-- Buy low, sell high strategy
+## 地图和赛制
 
-### 🎰 Lottery System
-- **Pick 3 numbers** (1-10) for each ticket ($300 per ticket)
-- **Weekly draws** every 7 game days
-- **Prize tiers**:
-  - 🥉 1 match: Ticket refund
-  - 🥈 2 matches: 5× payout
-  - 🥇 3 matches: **JACKPOT!** (starts at $5,000, rolls over)
+| 地图 | 格数 | 玩法 |
+| --- | ---: | --- |
+| 经典环线 | 28 | 经典城市、地产、卡牌和特殊格 |
+| 神州高铁 | 40 | 快线连接对站，银行按现金发放利息，保险可以抵租 |
+| 海岛假日 | 36 | 沿海城市和岛屿，快线、加速格、路桥费和聚宝盆 |
 
-### 🃏 Fate & Chance Cards
-36 unique cards with diverse effects:
+**经典赛**中，玩家破产会出局，房产回到市场，最后留下的一名玩家获胜。**限时赛**最多进行 30 天。到期按现金、股票市值和房产出售净额之和排名，同分时席位靠前者优先。只剩一人会提前结算。点击玩家区或按 Tab 可查看排行。
 
-| Effect Type | Examples |
-|------------|----------|
-| 💰 Money | Win/lose cash, tax refunds, medical bills |
-| 🚀 Movement | Teleport to locations, move forward/backward |
-| 🔒 Jail | Go directly to jail, get out of jail free cards |
-| 🎁 Interactions | Collect/pay other players, birthday gifts |
-| 🏗️ Property | Free upgrades, repair costs |
-| 📊 Stock | Dividends, market crashes |
-| 🎊 Lottery | Jackpot boosts |
+## 局域网
 
-**New in v5:**
-- Beautiful card reveal animation with flip effect
-- Random teleportation with dynamic destination
-- Get Out of Jail Free cards (collectible and reusable)
+1. 所有玩家运行相同的 8 版程序。房主按 N，选地图、总席位数和赛制，点击「创建局域网房间」。总席位包含房主。八人联机时选 8。
+2. 其他玩家按 N，输入房主的局域网 IPv4 地址，按 Enter 或点击「加入房间」。多网卡机器请使用与客机在同一网络的地址。
+3. 至少两名真人连接后，房主可开始。等希望参与的朋友全部加入再开局，剩余席位由 AI 补齐。开局后不接受新连接。
+4. 房主负责掷骰、计时、结算和同步，只有轮到的玩家能操作。语言、音效分别设置，房主控制全局节奏。联机时打开菜单不会暂停房主的计时。
+5. 按 N 可以离开房间。客机离开或超时后，由 AI 接管该席位，本局不能重连。房主退出则联机对局结束，所有人返回各自的单机进度。
 
-### 🤖 AI Opponent
-- Smart AI that makes strategic decisions
-- Automatic property purchases and upgrades
-- Intelligent asset liquidation during debt crises
+使用 TCP 28463 直连。没有公网匹配、账号验证或链路加密，适合在可信局域网使用。若加入失败，检查 IPv4、版本、房间余量和主机的专用网络防火墙设置。游戏不修改防火墙。
 
-**New in v5: Smart Stock Trading AI**
-- Trend analysis using moving averages
-- Take-profit strategy (sell at 15%+ gain)
-- Stop-loss protection (sell at 20% loss)
-- Portfolio diversification (max 30% per stock)
-- Auto-redeem mortgaged properties when profitable
+<table>
+  <tr>
+    <td width="50%"><img src="Docs/Tour.png" alt="神州高铁八人棋盘"><br><sub>神州高铁，八人限时赛</sub></td>
+    <td width="50%"><img src="Docs/Islands.png" alt="海岛假日六人棋盘"><br><sub>海岛假日，六人经典赛</sub></td>
+  </tr>
+</table>
 
-### 🌍 Internationalization (i18n)
-- **Full bilingual support**: English & Chinese
-- One-click language toggle
-- All UI elements and game logs translated
+## 快捷键与规则
 
-### 💫 Visual Effects
-- **Floating text** for money transactions
-- **Particle effects** for major events (money showers!)
-- **Smooth animations** powered by Framer Motion
-- **Responsive design** for various screen sizes
+| 操作 | 按键 |
+| --- | --- |
+| 地图与联机 / 资产排行 | N / Tab |
+| 掷骰、继续、买地、升级、确认卡牌 | 空格或 Enter |
+| 放弃买地或升级 / 使用出狱卡 | P / K |
+| 股票 / 资产 / 彩票 | S / A / L |
+| 对局记录 / 翻页 | H / 左右方向键或滚轮 |
+| 切换语言 / 音效 / 回合节奏 | G / M / F |
+| 设置、返回 / 全屏 | Esc / F11 或 Alt + Enter |
+| 按当前配置重开单机对局，需确认 | R |
 
-### 💾 Game Persistence
-- Automatic save to localStorage
-- Resume your game anytime
-- Reset option available
+- 每人初始 $15,000，经过起点发 $2,000。点任意格查看规则或旋转中的建筑模型。无主城市显示地价，有主城市显示租金。再次停在自己的城市可以按原价升级，每次租金变为三倍，最高五级。
+- 抵押可得地价的 50%，期间免租，赎回需 60%。出售按地价与升级投入之和的 80% 结算，已抵押的房产会扣除赎回费。欠款时可卖股、抵押或卖房。
+- 每天刷新 12 只股票的报价。双人经典环线的经典赛沿用原版日历，在一号位完成回合后换日。其余对局在所有在局玩家完成一轮后换日。
+- 彩票每注 $300，从 1 至 10 选三个不同号码，每七天开奖。中一个返 $300，两个得 $1,500，三个赢得奖池。
+- 命运与机会卡各 18 张。收付款卡对其余在局玩家逐一生效。探监不受罚，被捕暂停两回合，出狱卡可提前离开。免费停车休息一回合。
+- 快线直达对站，越过起点仍发工资。加速再走三格。保险自动抵消一次租金，可以累积。银行利息为现金的 10%，最低 $300，最高 $2,000。路桥费 $600 进入公共奖池，停在聚宝盆领走累计费用和 $500。
 
----
+单机进度自动保存到 `%APPDATA%\bEngine\Richman\game.sav`，兼容前两版的桌面存档，旧版的速度选项迁移时默认使用舒缓。设置保存在同目录的 `settings.txt`。行走途中退出可能重播移动，骰子结果保留。联机不覆盖单机存档。使用 `Richman.exe --guest` 可临时开局，跳过存档读写。
 
-## 🛠️ Tech Stack
+## 构建与测试
 
-| Technology | Purpose |
-|------------|---------|
-| [React 19](https://react.dev/) | UI Framework |
-| [TypeScript 5.9](https://www.typescriptlang.org/) | Type Safety |
-| [Vite](https://vite.dev/) (Rolldown) | Build Tool |
-| [Tailwind CSS 4](https://tailwindcss.com/) | Styling |
-| [Framer Motion](https://www.framer.com/motion/) | Animations |
-| [Recharts](https://recharts.org/) | Stock Charts |
-| [Lucide React](https://lucide.dev/) | Icons |
+需要 C++23、Windows SDK、CMake 3.28 或更新版、Ninja 和 Git。已配置 MSVC x64 的终端可直接运行 `Run.cmd` 或 `Run.cmd debug`。首次配置会下载缺失的依赖。
 
----
+CMake 默认从 GitHub 直接获取 [bEngine `f4f76ad`](https://github.com/EggFine/bEngine/commit/f4f76ade282d810a31fb0d6a68ba34e94970d9cf)。若要联调本地引擎，配置时传入 `-DBENGINE_ROOT=D:/path/to/bEngine`。传入 `-DBENGINE_ROOT=` 可恢复默认依赖。
 
-## 🚀 Getting Started
-
-### Prerequisites
-- Node.js 18+
-- pnpm (recommended)
-
-### Installation
-
-```bash
-# Clone the repository
-git clone https://github.com/yourusername/richman.git
-cd richman
-
-# Install dependencies
-pnpm install
-
-# Start development server
-pnpm dev
+```powershell
+cmake --preset release
+cmake --build --preset release
+ctest --preset release
+cmake --install out/build/release --prefix out/Richman-win64
+.\out\Richman-win64\Richman.exe
 ```
 
-### Build for Production
+- [Models.cpp](Source/Models.cpp) 用 `be::Mesh` 建模。[Table.cpp](Source/Table.cpp) 和 [Effects.cpp](Source/Effects.cpp) 组合 2D 画布、3D 模型、过渡和粒子。启用 `BENGINE_MIXED`，用 `Renderer2D::render3D` 渲染小型网格视图。使用 CPU 深度缓冲，静止模型缓存为图层，旋转的骰子、卡牌和建筑按姿态更新，无需 Vulkan SDK。
+- [Catalog.hpp](Source/Catalog.hpp) 定义地图、股票和卡牌。[Game.cpp](Source/Game.cpp) 管理规则和 AI，[Save.cpp](Source/Save.cpp) 负责存档。[Lan.cpp](Source/Lan.cpp) 负责 TCP 房间、操作校验和状态同步。
+- [Tests](Tests/) 包含规则、八端回环联机、界面交互和启动测试。`out\build\release\bin\TableTests.exe out/shots` 导出实机截图。末尾加 `--small` 检查缩放，或运行 `TableTests.exe out/reel --reel` 导出 30 fps 演示帧。
+- [Menu.cpp](Source/Menu.cpp) 负责主菜单和续局入口，[Turn.cpp](Source/Turn.cpp) 展示当前行动者、移动路径和回合结果。
 
-```bash
-# Create production build
-pnpm build
+## 发布
 
-# Preview production build
-pnpm preview
-```
+[桌面版工作流](.github/workflows/desktop.yml) 在 Windows x64 上编译并运行 CTest，随后打包、解压并启动游戏。推送与 CMake 版本一致的 `vX.Y.Z` 标签后，工作流会校验 ZIP 并发布 GitHub Release。各版本的说明位于 [Docs/Releases](Docs/Releases/)。
 
----
+## 素材与许可
 
-## 📁 Project Structure
+主菜单和棋盘海滨插画由内置 imagegen 工具生成，[美术记录](Tools/Art.md) 保留了提示词。角色、建筑、骰子、列车和海岛为代码生成的三维网格。图标与音效源文件为 [Pieces.cjs](Tools/Pieces.cjs) 和 [Effects.cjs](Tools/Effects.cjs)。标题字由 [Wordmark.cjs](Tools/Wordmark.cjs) 生成。重建标题和图标需要 `@resvg/resvg-js@2.6.2`。
 
-```
-richman/
-├── src/
-│   ├── components/          # React components
-│   │   ├── GameBoard.tsx    # Main game board
-│   │   ├── Tile.tsx         # Board tile component
-│   │   ├── PlayerInfo.tsx   # Player status display
-│   │   ├── Controls.tsx     # Game controls
-│   │   ├── StockModal.tsx   # Stock trading interface
-│   │   ├── LotteryModal.tsx # Lottery purchase interface
-│   │   ├── AssetsModal.tsx  # Asset management
-│   │   ├── DebtCrisisModal.tsx # Debt resolution
-│   │   ├── CardRevealModal.tsx # Fate/Chance card reveal
-│   │   └── ...
-│   ├── game/
-│   │   ├── types.ts         # TypeScript types
-│   │   ├── config.ts        # Game configuration
-│   │   ├── cards.ts         # Fate & Chance cards
-│   │   └── logic.ts         # Game logic & state
-│   ├── App.tsx              # Main application
-│   └── main.tsx             # Entry point
-├── public/                  # Static assets
-└── dist/                    # Production build
-```
+修改文字后，可安装 Python 的 fontTools，运行 `python Tools/Font.py path/to/NotoSansSC.ttf` 重建字形子集。脚本使用本地 bEngine 的 `Tools/SubsetFont.py`，引擎不在同级时设置环境变量 `BENGINE_ROOT`。
 
----
-
-## 🎯 Game Rules
-
-### Objective
-Be the last player standing by bankrupting your opponent through strategic property management, stock trading, and a bit of luck!
-
-### Turn Flow
-1. **Roll Dice** - Roll two dice and move clockwise
-2. **Land Action** - Perform action based on tile type
-3. **Optional Actions** - Trade stocks, buy lottery tickets
-4. **End Turn** - Pass to next player
-
-### Property Mechanics
-- Landing on unowned property: Option to buy
-- Landing on owned property (yours): Option to upgrade
-- Landing on opponent's property: Pay rent
-- Mortgaged properties generate no rent
-
-### Special Tiles
-| Tile | Effect |
-|------|--------|
-| 🏁 Start | Collect $2,000 salary when passing |
-| 🔒 Jail | Visit only (no penalty) |
-| 🚔 Go to Jail | Sent to jail for 2 turns |
-| ☕ Free Parking | **Rest for 1 turn** (new in v5) |
-| 🟣 Fate | Draw a Fate card |
-| 🟠 Chance | Draw a Chance card |
-| 🎰 Lottery | Purchase lottery tickets |
-
-### Get Out of Jail Free Cards (New in v5)
-- Obtained from Fate or Chance cards
-- Can be saved and used when sent to jail
-- Immediately releases player without waiting
-
-### Bankruptcy
-When money goes negative:
-1. If you have assets, enter **Debt Crisis** mode
-2. Sell properties, stocks, or mortgage to raise funds
-3. If unable to pay, you're **bankrupt** - game over!
-
----
-
-## 🎨 Screenshots
-
-> *The game features a sleek dark theme with vibrant accent colors, responsive layout, and polished UI components.*
-
----
-
-## 📋 Changelog
-
-### v5.0 (Latest)
-- ✅ **Fate & Chance Card System** - 36 unique cards with beautiful reveal animations
-- ✅ **Get Out of Jail Free Cards** - Collectible cards to escape jail
-- ✅ **Smart AI Stock Trading** - Trend analysis, take-profit, stop-loss strategies
-- ✅ **Free Parking Rest Mechanic** - Skip one turn when landing on corner
-- ✅ **Internationalization (i18n)** - Full English & Chinese support
-- ✅ **Random Teleportation** - Dynamic destination for teleport cards
-- ✅ **AI Auto-Redeem** - AI intelligently redeems mortgaged properties
-
-### v4.0
-- Property system with 5 upgrade levels
-- Stock market with 6 companies
-- Lottery system with jackpot rollover
-- Debt crisis management
-- Visual effects (money shower, floating text)
-
----
-
-## 🗺️ Roadmap
-
-- [ ] Multiplayer support (online)
-- [ ] More cities and board variations
-- [ ] Achievement system
-- [ ] Sound effects and music
-- [ ] Mobile app version
-- [ ] Custom game rules
-
----
-
-## 🤝 Contributing
-
-Contributions are welcome! Please feel free to submit a Pull Request.
-
-1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/AmazingFeature`)
-3. Commit your changes (`git commit -m 'Add some AmazingFeature'`)
-4. Push to the branch (`git push origin feature/AmazingFeature`)
-5. Open a Pull Request
-
----
-
-## 📄 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
----
-
-## 🙏 Acknowledgments
-
-- Inspired by the classic Monopoly board game
-- Chinese city names and companies are fictional/satirical
-- Built with ❤️ using modern web technologies
-
----
-
-<p align="center">
-  <strong>⭐ Star this repo if you enjoy the game! ⭐</strong>
-</p>
-
-<p align="center">
-  Made with 🎲 and ☕
-</p>
+原仓库 [LICENSE](LICENSE) 保持不变。字体附有 [OFL](Assets/Noto-OFL.txt)。引擎及其依赖的许可和声明由安装步骤复制到 `Licenses`。

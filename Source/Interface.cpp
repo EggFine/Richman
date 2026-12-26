@@ -1,0 +1,570 @@
+#include "Table.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace rich {
+using enum Action;
+
+std::string number(Money n) {
+    std::string s = std::to_string(std::abs(n));
+    for (int i = int(s.size()) - 3; i > 0; i -= 3) s.insert(i, ",");
+    return n < 0 ? "-" + s : s;
+}
+
+std::string cash(Money n) {
+    return (n < 0 ? "-$" : "$") + number(std::abs(n));
+}
+std::string ticketText(Ticket t) {
+    return number(t[0]) + "  " + number(t[1]) + "  " + number(t[2]);
+}
+
+Table::Table(be::Renderer2D& renderer, Game game, fs::path saveFile, be::AudioPlayer* player, unsigned short port)
+    : r(renderer), g(std::move(game)), preferredPort(port), file(std::move(saveFile)), audio(player) {
+    const auto root = be::basePath() / "Assets";
+    r.setFont(root / "Table.ttf");
+    r.loadImage("title", root / "Title.png");
+    r.loadImage("city", root / "Harbor.png");
+    route = g.map;
+    seats = g.count();
+    sprint = g.race;
+    models.load(r);
+    r.loadImage("pieces", root / "Pieces.png");
+    if (audio) audio->volume(be::Channel::Effect, .44f);
+}
+
+Page Table::page() const {
+    if (overlay != Page::Board) return overlay;
+    if (atTitle) return Page::Menu;
+    if (spectatorCard && !mine() && g.phase == Phase::Card) return Page::Board;
+    if (!mine() && g.phase != Phase::Over && g.phase != Phase::Card) return Page::Board;
+    switch (g.phase) {
+    case Phase::Card: return Page::Card;
+    case Phase::Lottery: return Page::Lotto;
+    case Phase::Debt: return Page::Debt;
+    case Phase::Over: return Page::Winner;
+    default: return Page::Board;
+    }
+}
+
+void Table::show(Page next) {
+    offset = 0;
+    if (next == Page::Lotto) picks = {};
+    if (next == Page::Stocks && g.phase == Phase::Debt) {
+        quantity = 1;
+        for (int i = 0; i < stocks; ++i)
+            if (g.players[self()].shares[i]) {
+                stock = i;
+                break;
+            }
+    }
+    if (next != overlay) {
+        pageTime = 0;
+        painted = next;
+    }
+    overlay = next;
+    buttons.clear();
+}
+
+void Table::checkpoint() {
+    if (file.empty() || lan.status() != Lan::Status::Offline || (atTitle && !resumable)) return;
+    try {
+        be::writeFileReplacing(file, g.save());
+        saveFailed = false;
+    } catch (const std::exception&) {
+        saveFailed = true;
+    }
+}
+
+void Table::sound(const char* effect) {
+    if (audio && !g.muted) audio->play(be::Channel::Effect, be::basePath() / "Assets" / effect);
+}
+
+void Table::changed(const Game& before) {
+    const auto previous = before.phase;
+    if (previous != g.phase || before.position() != g.position() || before.turn != g.turn ||
+        before.current().bot != g.current().bot || (before.pace != g.pace && canStep())) {
+        elapsed = 0;
+        buttons.clear();
+        spectatorCard = false;
+        if ((previous == Phase::Debt && before.turn == self()) || g.phase == Phase::Over ||
+            (g.phase == Phase::Card && mine()))
+            show(Page::Board);
+        if (g.phase == Phase::Lottery && mine()) {
+            show(Page::Board);
+            picks = {};
+        }
+        if (before.turn != g.turn) turnTime = 0;
+        if (g.position() != before.position() && before.turn == g.turn) landTime = .42f;
+    }
+    if (before.day != g.day && g.untilDraw == 7 && !before.players[self()].tickets.empty()) {
+        const auto& sold = before.players[self()].tickets;
+        issued = int(sold.size());
+        prize = g.players[self()].cash - before.players[self()].cash;
+        bestMatch = 0;
+        for (auto ticket : sold) bestMatch = std::max(bestMatch, matches(ticket, g.lastDraw));
+        show(Page::Result);
+    }
+    bool money = false;
+    for (int i = 0; i < g.count(); ++i)
+        if (g.players[i].cash != before.players[i].cash) money = true;
+    if (money) {
+        for (int i = 0; i < g.count(); ++i) amount[i] = g.players[i].cash - before.players[i].cash;
+        flash = 1.2f;
+    }
+    for (int i = 0; i < g.size(); ++i)
+        if (g.deeds[i].owner >= 0 &&
+            (g.deeds[i].owner != before.deeds[i].owner || g.deeds[i].level > before.deeds[i].level)) {
+            burstTile = i;
+            burst = 1.f;
+        }
+    if (g.phase == Phase::Rolling && previous != g.phase)
+        sound("Roll.wav");
+    else if (g.phase == Phase::Card && previous != g.phase)
+        sound("Flip.wav");
+    else if (burst == 1.f && money)
+        sound("Build.wav");
+    else if (money)
+        sound("Coin.wav");
+    else if (previous == Phase::Walking)
+        sound("Step.wav");
+    if (g.phase != Phase::Walking) checkpoint();
+}
+
+float Table::duration() const {
+    switch (g.phase) {
+    case Phase::Ready: return 2.15f;
+    case Phase::Trading: return 2.15f;
+    case Phase::Rolling: return 1.55f;
+    case Phase::Rolled: return 1.85f;
+    case Phase::Walking: return .34f;
+    case Phase::Arrived: return 1.15f;
+    case Phase::Card: return 4.2f;
+    case Phase::Offer: return 2.35f;
+    case Phase::Ending: return 2.55f;
+    default: return 1.f;
+    }
+}
+
+std::string Table::paceLabel() const {
+    constexpr Label labels[]{{"舒缓", "Easy"}, {"常规", "Normal"}, {"快速", "Fast"}, {"单步", "Step"}};
+    return std::string(labels[int(g.pace)](g.english));
+}
+
+bool Table::canStep() const {
+    return g.automatic() && g.phase != Phase::Rolling && g.phase != Phase::Walking;
+}
+
+void Table::advanceTurn() {
+    if (!g.automatic() || (online() && !lan.owner())) return;
+    const Game before = g;
+    elapsed = 0;
+    g.advance();
+    changed(before);
+    lan.publish(g);
+}
+
+void Table::tick(float seconds) {
+    time += seconds;
+    if (painted != page()) {
+        painted = page();
+        pageTime = 0;
+    }
+    flash = be::ui::countdown(flash, seconds);
+    turnTime += seconds;
+    pageTime += seconds;
+    burst = be::ui::countdown(burst, seconds);
+    landTime = be::ui::countdown(landTime, seconds);
+    for (int i = 0; i < g.size(); ++i)
+        hover[i] =
+            std::lerp(hover[i], page() == Page::Board && hot(square(i)) ? 1.f : 0.f, 1 - std::exp(-16 * seconds));
+    network();
+    if (atTitle || (!online() && overlay != Page::Board)) return;
+    const float prev = elapsed;
+    const float rate = g.pace == Pace::Fast ? 2.7f : g.pace == Pace::Normal ? 1.5f : 1.f;
+    elapsed += seconds * rate;
+    if (g.phase == Phase::Rolling)
+        for (float impact : {.61f, .87f}) {
+            if (prev < duration() * impact && elapsed >= duration() * impact) sound("Land.wav");
+        }
+    if (elapsed >= duration() && !(manual() && canStep())) advanceTurn();
+}
+
+bool Table::clickable() const {
+    return std::ranges::any_of(buttons, [&](const auto& b) { return b.box.contains(mouse); });
+}
+
+void Table::click(Point at) {
+    pointer(at);
+    for (auto it = buttons.rbegin(); it != buttons.rend(); ++it) {
+        if (it->box.contains(mouse)) {
+            act(it->action, it->value);
+            return;
+        }
+    }
+}
+
+void Table::scroll(int direction) {
+    const auto here = page();
+    int count = 0, rows = 1;
+    if (here == Page::Assets) {
+        count = g.propertyCount(self());
+        rows = 7;
+    }
+    if (here == Page::History) {
+        count = int(g.log.size());
+        rows = 12;
+    }
+    if (here == Page::Lotto) {
+        count = int(g.players[self()].tickets.size());
+        rows = 3;
+    }
+    offset = std::clamp(offset + direction * rows, 0, std::max(0, (count - 1) / rows * rows));
+    buttons.clear();
+}
+
+void Table::act(Action action, int value) {
+    const auto before = g;
+    auto command = [&](Order o) { return lan.sendOrder(g, o); };
+    const auto here = page();
+    bool dirty = false;
+    buttons.clear();
+    if (action != Roll && action != Mute) sound("Tap.wav");
+    switch (action) {
+    case Quit: show(Page::Quit); return;
+    case Resume:
+        if (resumable) {
+            atTitle = false;
+            show(Page::Board);
+        }
+        return;
+    case Home:
+        if (!online()) {
+            checkpoint();
+            openMenu(g.phase != Phase::Over);
+        }
+        return;
+    case Solo:
+    case Multiplayer:
+        lanMenu = action == Multiplayer;
+        roomAction(Rooms, 0);
+        return;
+    case Proceed:
+        if (canStep() && (g.phase != Phase::Card || elapsed >= .6f)) advanceTurn();
+        return;
+    case Rooms:
+    case Route:
+    case Seats:
+    case Race:
+    case Host:
+    case Join:
+    case Local:
+    case Launch:
+    case Leave:
+    case EditIP: roomAction(action, value); return;
+    case Roll: dirty = command({Move::Roll}); break;
+    case Buy: dirty = command({Move::Buy}); break;
+    case Pass: dirty = command({Move::Pass}); break;
+    case Unlock: dirty = command({Move::Unlock}); break;
+    case Flip:
+        if (g.current().bot && (!online() || lan.owner())) {
+            if (elapsed >= .60f) advanceTurn();
+            return;
+        }
+        if (!mine())
+            spectatorCard = true;
+        else
+            dirty = elapsed >= .61f && command({Move::Flip});
+        break;
+    case Close:
+        if (here == Page::Card && !mine()) {
+            spectatorCard = true;
+            return;
+        }
+        if (here == Page::Room) {
+            if (!online()) lan.leave();
+            show(Page::Board);
+            break;
+        }
+        if (overlay != Page::Board) {
+            if (here == Page::Reset && resetFromRoom)
+                show(Page::Room);
+            else if (here == Page::Help && !helpFromMenu)
+                show(Page::Settings);
+            else
+                show(Page::Board);
+        } else if (here == Page::Lotto)
+            dirty = command({Move::LeaveLotto});
+        else if (here == Page::Card)
+            dirty = elapsed >= .61f && command({Move::Flip});
+        break;
+    case Market: show(Page::Stocks); break;
+    case Properties: show(Page::Assets); break;
+    case Lotto: show(Page::Lotto); break;
+    case Options: show(Page::Settings); break;
+    case Help:
+        helpFromMenu = here == Page::Menu;
+        show(Page::Help);
+        break;
+    case History: show(Page::History); break;
+    case Rank: show(Page::Ranking); break;
+    case Reset:
+        resetFromRoom = false;
+        show(Page::Reset);
+        break;
+    case Forfeit: show(Page::Forfeit); break;
+    case Confirm:
+        if (here == Page::Quit) {
+            stopping = true;
+            return;
+        }
+        if (here == Page::Forfeit) {
+            dirty = command({Move::Concede});
+        } else if (here == Page::Reset || here == Page::Winner) {
+            if (online()) {
+                leaveRoom();
+                return;
+            }
+            newGame();
+            return;
+        }
+        break;
+    case Language:
+        g.english = !g.english;
+        dirty = true;
+        break;
+    case Mute:
+        g.muted = !g.muted;
+        sound("Tap.wav");
+        dirty = true;
+        break;
+    case Speed:
+        if (online() && !lan.owner()) return;
+        g.pace = Pace((int(g.pace) + 1) % 4);
+        dirty = true;
+        break;
+    case Inspect:
+        selected = value;
+        show(Page::Info);
+        break;
+    case SelectStock:
+        stock = value;
+        quantity = 1;
+        break;
+    case Fewer: quantity = std::max<Money>(1, quantity - increment); break;
+    case More: quantity = std::min(maxShares, quantity + increment); break;
+    case Step:
+        increment = value;
+        quantity = value;
+        break;
+    case All:
+        quantity = std::max<Money>(1, value == 0 ? std::min(maxShares - g.players[self()].shares[stock],
+                                                            g.players[self()].cash / g.market[stock].price())
+                                                 : g.players[self()].shares[stock]);
+        break;
+    case BuyShares: dirty = command({Move::Trade, stock, quantity}); break;
+    case SellShares: dirty = command({Move::Trade, stock, -quantity}); break;
+    case Mortgage: dirty = command({Move::Mortgage, value}); break;
+    case Sell:
+        dirty = command({Move::Sell, value});
+        scroll(0);
+        break;
+    case Number: {
+        auto it = std::ranges::find(picks, value);
+        if (it != picks.end())
+            *it = 0;
+        else if (auto slot = std::ranges::find(picks, 0); slot != picks.end())
+            *slot = value;
+        break;
+    }
+    case Pick: {
+        std::minstd_rand rng(std::random_device{}());
+        std::uniform_int_distribution<int> ball(1, 10);
+        do {
+            picks = {ball(rng), ball(rng), ball(rng)};
+        } while (!validTicket(picks));
+        break;
+    }
+    case Purchase:
+        dirty = command({Move::Ticket, 0, 0, picks});
+        if (dirty) {
+            picks = {};
+            offset = 0;
+        }
+        break;
+    case Prev: scroll(-1); break;
+    case Next: scroll(1); break;
+    }
+    if (dirty) {
+        if (action == Mute || action == Language || action == Speed) saveOptions();
+        changed(before);
+        if (action != Mute && action != Language) lan.publish(g);
+    }
+}
+
+void Table::primary() {
+    if (page() == Page::Board && canStep())
+        act(Proceed);
+    else if (page() == Page::Result)
+        act(Close);
+    else if (page() == Page::Card)
+        act(Flip);
+    else if (page() == Page::Board && mine()) {
+        if (g.phase == Phase::Ready)
+            act(Roll);
+        else if (g.canBuy())
+            act(Buy);
+    } else if (page() == Page::Lotto && validTicket(picks))
+        act(Purchase);
+}
+
+void Table::key(SDL_Keycode k) {
+    if (page() == Page::Menu) {
+        menuKey(k);
+        return;
+    }
+    if (page() == Page::Quit && k == SDLK_RETURN) {
+        act(Confirm);
+        return;
+    }
+    if (online() && k == SDLK_N && page() != Page::Room) {
+        act(Rooms);
+        return;
+    }
+    if (page() == Page::Room && k != SDLK_ESCAPE) {
+        roomKey(k);
+        return;
+    }
+    if (k == SDLK_TAB && page() == Page::Ranking) {
+        act(Close);
+        return;
+    }
+    if (k == SDLK_ESCAPE) {
+        if (page() == Page::Board)
+            act(Options);
+        else
+            act(Close);
+    } else if (k == SDLK_SPACE || k == SDLK_RETURN)
+        primary();
+    else if (k == SDLK_M)
+        act(Mute);
+    else if (k == SDLK_G)
+        act(Language);
+    else if (k == SDLK_F)
+        act(Speed);
+    else if (k == SDLK_LEFT || k == SDLK_RIGHT)
+        scroll(k == SDLK_LEFT ? -1 : 1);
+    else if (page() == Page::Board) {
+        if (k == SDLK_TAB) act(Rank);
+        if (k == SDLK_H) act(History);
+        if (k == SDLK_N) act(Rooms);
+        if (k == SDLK_R && !online()) {
+            route = g.map;
+            seats = g.count();
+            sprint = g.race;
+            act(Reset);
+        }
+        if (!mine() || !g.canManage()) return;
+        if (k == SDLK_A) act(Properties);
+        if (k == SDLK_S) act(Market);
+        if (k == SDLK_L) act(Lotto);
+        if (k == SDLK_K) act(Unlock);
+        if (k == SDLK_P) act(Pass);
+    }
+}
+
+void Table::box(Rect b, float radius, Color color) {
+    b.y += slide;
+    const float s = std::round(std::min({radius, b.w / 2, b.h / 2}));
+    if (s <= 1) {
+        r.fill(b, color);
+        return;
+    }
+    // Stretch the middle without distorting the antialiased corners.
+    if (b.w > 2 * s) r.fill({b.x + s, b.y, b.w - 2 * s, b.h}, color);
+    if (b.h > 2 * s) {
+        r.fill({b.x, b.y + s, s, b.h - 2 * s}, color);
+        r.fill({b.x + b.w - s, b.y + s, s, b.h - 2 * s}, color);
+    }
+    for (int i = 0; i < 4; ++i) {
+        const float u = float(i % 2), v = float(i / 2);
+        r.image("pieces", {b.x + u * (b.w - s), b.y + v * (b.h - s), s, s}, color, 0, false,
+                Rect{u * 100, v * 100, 100, 100});
+    }
+}
+
+void Table::frame(Rect b, float radius, Color fill, float depth, Color edge) {
+    box({b.x, b.y, b.w, b.h + depth}, radius, edge);
+    if (depth > 0)
+        box({b.x + 3, b.y + 3 + depth, b.w - 6, b.h - 6}, radius - 3,
+            {uint8_t(fill.r * .77f), uint8_t(fill.g * .74f), uint8_t(fill.b * .68f)});
+    box({b.x + 3, b.y + 3, b.w - 6, b.h - 6}, radius - 3, fill);
+}
+
+void Table::icon(int id, float x, float y, float size, double tilt, Color tint) {
+    y += slide;
+    if (id == Orb || id == Car || id == Siren) {
+        r.image(id == Orb   ? "orb"
+                : id == Car ? "car"
+                            : "alarm",
+                {x - size / 2, y - size / 2, size, size}, tint, tilt);
+        return;
+    }
+    if (id == Coin) {
+        models.coin(r, {x, y}, size, float(tilt));
+        return;
+    }
+    if (id == SpeedIcon && tint.r == 255 && tint.g == 255 && size > 33) tint = blue;
+    r.image("pieces", {x - size / 2, y - size / 2, size, size}, tint, tilt, false,
+            Rect{float(id % 8 * 200 + 2), float(id / 8 * 200 + 2), 196, 196});
+}
+
+void Table::face(int player, float x, float y, float size, double tilt) {
+    models.token(r, player, {x, y + slide}, size, float(tilt));
+}
+
+void Table::text(std::string_view str, float x, float y, int size, Color color, float align, float limit,
+                 float tracking) {
+    be::TextStyle style{size, color, tracking};
+    float w = r.measure(str, style).x;
+    if (limit > 0 && w > limit) {
+        style.size = std::max(9, int(size * limit / w));
+        w = r.measure(str, style).x;
+    }
+    r.text(str, {std::round(x - align * w), std::round(y + slide - .51f * style.size)}, style);
+}
+
+bool Table::hot(Rect b) const {
+    b.y += slide;
+    return b.contains(mouse);
+}
+void Table::hit(Rect b, Action action, int value) {
+    b.y += slide;
+    buttons.push_back({b, action, value});
+}
+
+void Table::button(Rect b, std::string_view label, Action action, Color fill, bool enabled, int value, int size) {
+    if (enabled) hit(b, action, value);
+    const bool over = enabled && hot(b);
+    if (over) b.y -= 2;
+    if (!enabled) fill = rgb(0xd0dbe1);
+    frame(b, std::min(15.f, b.h * .32f), fill, over ? 6.f : 4.f, over ? blue : ink);
+    const bool light = enabled && (fill.r < 60 || (fill.g < 105 && fill.b < 135));
+    text(label, b.x + b.w / 2, b.y + b.h / 2 - 1, size,
+         !enabled ? rgb(0x8394a0)
+         : light  ? white
+                  : ink,
+         .5f, b.w - 15);
+}
+
+void Table::circleButton(float x, float y, int sprite, Action a, bool on) {
+    const Rect b{x - 25, y - 25, 50, 50};
+    const bool over = page() == Page::Board && hot(b);
+    hit(b, a);
+    icon(Dot, x, y + 3, 53, 0, navy);
+    icon(Dot, x, y, 53, 0, on ? gold : over ? white : rgb(0x57839d));
+    icon(Dot, x, y, 48, 0, on ? gold : over ? rgb(0x306483) : rgb(0x204663));
+    icon(sprite, x, y, 30, 0, on ? ink : white);
+}
+} // namespace rich
