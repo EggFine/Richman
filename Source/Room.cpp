@@ -41,8 +41,10 @@ void Table::network() {
     const bool playing = online();
     const Game before = g;
     const auto was = lan.status();
+    const int peers = lan.connected();
     const bool updated = lan.poll(g);
     if (lan.status() == Lan::Status::Offline) {
+        sound(Cue::Debt, .7f);
         if (solo) {
             g = std::move(*solo);
             solo.reset();
@@ -53,6 +55,10 @@ void Table::network() {
         return;
     }
     if (was != lan.status()) buttons.clear();
+    if (lan.connected() > peers || (!playing && online()))
+        sound(Cue::Join);
+    else if (lan.connected() < peers)
+        sound(Cue::Back);
     if (!updated) return;
     if (!playing && online()) {
         solo = before;

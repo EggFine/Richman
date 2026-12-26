@@ -1,4 +1,4 @@
-# Richman 8
+# Richman 8.1
 
 [![Windows build](https://github.com/EggFine/Richman/actions/workflows/desktop.yml/badge.svg?branch=main)](https://github.com/EggFine/Richman/actions/workflows/desktop.yml)
 [简体中文](README.md)
@@ -31,6 +31,10 @@ Use the same version on a trusted local network. Press **N** and choose the map,
 
 The host handles rolls, timing and settlement. AI takes over disconnected seats. Players cannot reconnect mid-match, and closing the host ends the match. LAN play leaves each computer's solo save intact.
 
+## Music and sound
+
+The menu and each board have their own looping instrumental score. Thirty cues cover clicks, dice, moves, trades, special spaces and match results. Open Settings to balance music and effects or press **M** to mute both. The [audio notes](Docs/Audio.md) list the recordings made with OpenAI Sound and the in-game mix tests.
+
 ## Controls
 
 | Action | Key |
@@ -39,7 +43,7 @@ The host handles rolls, timing and settlement. AI takes over disconnected seats.
 | Pass on a property / use a jail pass | P / K |
 | Stocks / assets / lottery | S / A / L |
 | History / standings | H / Tab |
-| Language / effects / pace | G / M / F |
+| Language / mute / pace | G / M / F |
 | Settings or back / full screen | Esc / F11 |
 
 The default pace holds the roll and destination on screen before the piece moves. In Step mode, press Space to advance at each key moment. The host controls the pace during LAN games.

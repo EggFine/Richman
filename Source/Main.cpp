@@ -1,4 +1,5 @@
 #include "Table.hpp"
+#include "Audio/Output.hpp"
 #include "Platform/Input.hpp"
 #include <SDL3/SDL_main.h>
 
@@ -87,7 +88,8 @@ int main(int argc, char** argv) {
         be::VideoSystem video;
         be::Window window("大富翁  |  RICHMAN", smoke ? canvas : initialSize());
         be::Renderer2D renderer(window, canvas);
-        be::AudioPlayer audio;
+        Sound audio(be::basePath() / "Assets");
+        be::audio::Output output(audio.mixer());
         Game game(smoke ? 1 : std::random_device{}());
         if (!guest && !smoke) {
             try {
@@ -110,7 +112,7 @@ int main(int argc, char** argv) {
                 failed = true;
             }
         }
-        Table table(renderer, std::move(game), file, &audio);
+        Table table(renderer, std::move(game), file, output.available() ? &audio : nullptr);
         table.openMenu(hasSave);
         if (failed) table.warn();
         if (smoke) {

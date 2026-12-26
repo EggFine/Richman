@@ -1,5 +1,6 @@
 #include "Table.hpp"
 #include <SDL3/SDL_main.h>
+#include <fstream>
 #include <iostream>
 #include <thread>
 #include <stdexcept>
@@ -15,7 +16,7 @@ struct Harness {
     be::VideoSystem video;
     be::Window window;
     be::Renderer2D renderer{window, canvas};
-    be::AudioPlayer audio;
+    Sound audio{be::basePath() / "Assets"};
     fs::path shots;
 
     explicit Harness(bool small) : window("Richman tests", small ? be::Extent{1120, 720} : canvas) {
@@ -54,7 +55,9 @@ struct Harness {
             if (trial.turn == 1 && trial.phase == Phase::Offer && trial.position() == 8) break;
         }
         CHECK(seed < 100000);
-        Table table(renderer, Game(seed, 1, 8, 1, true));
+        Table table(renderer, Game(seed, 1, 8, 1, true), {}, &audio);
+        std::ofstream recording(shots / "audio.f32le", std::ios::binary);
+        recording.exceptions(std::ios::failbit | std::ios::badbit);
         table.openMenu(true);
         int frameIndex = 0, waiting = 0;
         auto draw = [&]() {
@@ -65,6 +68,11 @@ struct Harness {
                 std::cout << frameIndex << " turn " << table.state().turn << " phase " << int(table.state().phase)
                           << " steps " << table.state().steps << "\n";
             table.draw();
+            // Exactly one 30 fps frame of interleaved stereo, using the live mixer.
+            std::array<float, 3200> stereo;
+            audio.mixer().feed();
+            audio.mixer().render(stereo.data(), 1600);
+            recording.write(reinterpret_cast<const char*>(stereo.data()), sizeof(stereo));
             renderer.capture(shots / (std::to_string(frameIndex++) + ".png"));
             renderer.present();
         };
@@ -81,6 +89,7 @@ struct Harness {
         }
         CHECK(table.state().turn == 2 && table.state().deeds[8].owner == 1);
         for (int i = 0; i < 46; ++i) draw();
+        CHECK(!audio.mixer().stats().starved && !audio.mixer().stats().refused);
     }
 
     void title() {
@@ -206,6 +215,15 @@ struct Harness {
         click(t, 1350, 66);
         CHECK(t.page() == Page::Settings);
         frame(t, "settings");
+        CHECK(audio.score() == Score::Arcade);
+        click(t, 666, 311);
+        click(t, 956, 372);
+        CHECK(be::readFile(sandbox / "settings.txt", 32) == "0000509");
+        t.key(SDLK_M);
+        CHECK(t.state().muted);
+        frame(t, "silent");
+        t.key(SDLK_M);
+        CHECK(!t.state().muted);
         click(t, 803, 256);
         CHECK(t.state().english);
         click(t, 670, 530);
@@ -262,6 +280,15 @@ struct Harness {
         click(t, 798, 533);
         CHECK(t.state().day == 1 && t.state().players[0].tickets.empty());
         CHECK(!t.failed());
+        Table resumed(renderer, Game(19), save, &audio);
+        resumed.openMenu(true);
+        CHECK(audio.score() == Score::Marina);
+        resumed.key(SDLK_M);
+        CHECK(be::readFile(sandbox / "settings.txt", 32) == "0100509");
+        be::writeFileReplacing(sandbox / "settings.txt", "112");
+        Table legacy(renderer, Game(19), save, &audio);
+        legacy.openMenu(true);
+        CHECK(legacy.state().muted && legacy.state().english && legacy.state().pace == Pace::Fast);
         fs::remove(save);
         fs::remove(sandbox / "settings.txt");
         fs::remove(sandbox);

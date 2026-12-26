@@ -1,4 +1,4 @@
-大富翁 RICHMAN 8
+大富翁 RICHMAN 8.1
 Windows x64
 
 请先完整解压，再双击 Richman.exe。请把 Assets 和 Licenses 文件夹留在程序旁边。
@@ -13,7 +13,8 @@ Windows x64
 空格或 Enter 掷骰、继续、确认。按 P 放弃买地，K 使用出狱卡。
 S 股票，A 资产，L 彩票，Tab 排行，H 记录。
 F 切换舒缓、常规、快速、单步。联机时由房主控制节奏。
-G 切换中英文，M 切换音效，F11 切换全屏，Esc 返回或打开设置。
+G 切换中英文，M 切换总静音，F11 切换全屏，Esc 返回或打开设置。
+在设置中点击音量条或加减按钮，分别调整背景音乐和操作、事件音效。
 
 源码和更新
 https://github.com/EggFine/Richman
@@ -21,7 +22,7 @@ https://github.com/EggFine/Richman/releases
 
 English
 Extract the entire archive, keep Assets and Licenses next to Richman.exe, and run the executable.
-Press G for English. Press Space to roll or continue, F to change pace, and Esc to open settings.
+Press G for English. Adjust music and effects separately in Settings, or press M to mute both. Press Space to roll or continue, F to change pace, and Esc to open settings.
 For LAN play use the same build on a trusted network. Press N, host or join by IPv4 on TCP 28463.
 Wait for everyone before starting. AI fills empty seats and takes over disconnected seats.
 There is no mid-game reconnect. The match ends when the host leaves.

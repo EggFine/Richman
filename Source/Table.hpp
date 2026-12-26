@@ -2,7 +2,7 @@
 
 #include "Lan.hpp"
 #include "Models.hpp"
-#include "Audio/AudioPlayer.hpp"
+#include "Sound.hpp"
 #include "Platform/Paths.hpp"
 #include "Renderer/Renderer2D.hpp"
 #include <SDL3/SDL.h>
@@ -110,6 +110,8 @@ enum class Action {
     Forfeit,
     Language,
     Mute,
+    MusicLevel,
+    EffectLevel,
     Speed,
     Inspect,
     SelectStock,
@@ -140,8 +142,7 @@ Rect cell(int i, int size = spaces);
 
 class Table {
   public:
-    Table(be::Renderer2D&, Game, fs::path saveFile = {}, be::AudioPlayer* = nullptr,
-          unsigned short port = gamePort);
+    Table(be::Renderer2D&, Game, fs::path saveFile = {}, Sound* = nullptr, unsigned short port = gamePort);
     const Game& state() const { return g; }
     Page page() const;
     void openMenu(bool hasSave);
@@ -210,7 +211,7 @@ class Table {
     bool spectatorCard{};
 
     fs::path file;
-    be::AudioPlayer* audio;
+    Sound* audio;
     Point mouse{-1, -1};
     std::vector<Button> buttons;
     Page overlay = Page::Board;
@@ -232,7 +233,10 @@ class Table {
     void act(Action, int value = 0);
     void primary();
     float duration() const;
-    void sound(const char* effect);
+    int musicLevel = 6, effectLevel = 8;
+    void syncSound();
+    void sound(Cue cue, float gain = 1, float pitch = 1);
+    void uiSound(Action);
     void changed(const Game& before);
     void checkpoint();
 

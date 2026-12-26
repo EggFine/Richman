@@ -1,4 +1,4 @@
-# 大富翁 Richman 8
+# 大富翁 Richman 8.1
 
 [![Windows 构建](https://github.com/EggFine/Richman/actions/workflows/desktop.yml/badge.svg?branch=main)](https://github.com/EggFine/Richman/actions/workflows/desktop.yml)
 [![最新版本](https://img.shields.io/github/v/release/EggFine/Richman)](https://github.com/EggFine/Richman/releases/latest)
@@ -19,6 +19,10 @@
 ## v5 网页遗产版
 
 [直接打开网页](https://eggfine.github.io/Richman/)即可继续游玩原来的 React 版本。源码、锁文件和运行说明保存在 [Web/](Web/README_CHS.md)。网页沿用浏览器本地存档，和桌面版的单机存档互相独立。GitHub Pages 单独部署遗产版。
+
+## 音乐与音效
+
+主菜单、经典环线、神州高铁和海岛假日各有一首原创循环曲。切换场景时配乐淡入淡出，30 个音效分别提示操作、交易、掷骰、移动、特殊格与胜负。游戏设置里可分别调整「背景音乐」和「操作与事件」音量，按 **M** 切换总静音。详见[曲目与音效清单](Docs/Audio.md)。
 
 ## 回合节奏
 
@@ -71,7 +75,7 @@
 | 放弃买地或升级 / 使用出狱卡 | P / K |
 | 股票 / 资产 / 彩票 | S / A / L |
 | 对局记录 / 翻页 | H / 左右方向键或滚轮 |
-| 切换语言 / 音效 / 回合节奏 | G / M / F |
+| 切换语言 / 总静音 / 回合节奏 | G / M / F |
 | 设置、返回 / 全屏 | Esc / F11 或 Alt + Enter |
 | 按当前配置重开单机对局，需确认 | R |
 
@@ -100,7 +104,7 @@ cmake --install out/build/release --prefix out/Richman-win64
 
 - [Models.cpp](Source/Models.cpp) 用 `be::Mesh` 建模。[Table.cpp](Source/Table.cpp) 和 [Effects.cpp](Source/Effects.cpp) 组合 2D 画布、3D 模型、过渡和粒子。启用 `BENGINE_MIXED`，用 `Renderer2D::render3D` 渲染小型网格视图。使用 CPU 深度缓冲，静止模型缓存为图层，旋转的骰子、卡牌和建筑按姿态更新，无需 Vulkan SDK。
 - [Catalog.hpp](Source/Catalog.hpp) 定义地图、股票和卡牌。[Game.cpp](Source/Game.cpp) 管理规则和 AI，[Save.cpp](Source/Save.cpp) 负责存档。[Lan.cpp](Source/Lan.cpp) 负责 TCP 房间、操作校验和状态同步。
-- [Tests](Tests/) 包含规则、八端回环联机、界面交互和启动测试。`out\build\release\bin\TableTests.exe out/shots` 导出实机截图。末尾加 `--small` 检查缩放，或运行 `TableTests.exe out/reel --reel` 导出 30 fps 演示帧。
+- [Tests](Tests/) 包含规则、八端回环联机、音频循环与混音、界面交互和启动测试。`out\build\release\bin\TableTests.exe out/shots` 导出实机截图。末尾加 `--small` 检查缩放，或运行 `TableTests.exe out/reel --reel` 导出 30 fps 演示帧。
 - [Menu.cpp](Source/Menu.cpp) 负责主菜单和续局入口，[Turn.cpp](Source/Turn.cpp) 展示当前行动者、移动路径和回合结果。
 
 ## 发布
@@ -109,7 +113,7 @@ cmake --install out/build/release --prefix out/Richman-win64
 
 ## 素材与许可
 
-主菜单和棋盘海滨插画由内置 imagegen 工具生成，[美术记录](Tools/Art.md) 保留了提示词。角色、建筑、骰子、列车和海岛为代码生成的三维网格。图标与音效源文件为 [Pieces.cjs](Tools/Pieces.cjs) 和 [Effects.cjs](Tools/Effects.cjs)。标题字由 [Wordmark.cjs](Tools/Wordmark.cjs) 生成。重建标题和图标需要 `@resvg/resvg-js@2.6.2`。
+主菜单和棋盘海滨插画由内置 imagegen 工具生成，[美术记录](Tools/Art.md) 保留了提示词。角色、建筑、骰子、列车和海岛为代码生成的三维网格。配乐与音效由 OpenAI Sound 生成并剪辑混音。图标源文件为 [Pieces.cjs](Tools/Pieces.cjs)。标题字由 [Wordmark.cjs](Tools/Wordmark.cjs) 生成。重建标题和图标需要 `@resvg/resvg-js@2.6.2`。
 
 修改文字后，可安装 Python 的 fontTools，运行 `python Tools/Font.py path/to/NotoSansSC.ttf` 重建字形子集。脚本使用本地 bEngine 的 `Tools/SubsetFont.py`，引擎不在同级时设置环境变量 `BENGINE_ROOT`。
 

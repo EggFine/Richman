@@ -414,23 +414,38 @@ void Table::optionsView() {
         }
         button({575, 696, 250, 56}, tr("返回", "Back"), Close);
     } else if (page() == Page::Settings) {
-        panel({431, 119, 538, atTitle ? 606.f : 657.f}, tr("游戏设置", "Settings"), Gear);
-        const std::string labels[]{tr("语言", "Language"), tr("音效", "Effects"), tr("回合速度", "Turn speed")};
-        const std::string states[]{g.english ? "简体中文" : "English", g.muted ? tr("关", "Off") : tr("开", "On"),
-                                   paceLabel()};
-        constexpr Action actions[]{Language, Mute, Speed};
-        for (int i = 0; i < 3; ++i) {
-            const float y = 232.f + 80 * i;
-            text(labels[i], 481, y + 25, 22, ink, 0);
-            button({700, y, 218, 51}, states[i], actions[i], ice, i != 2 || !online() || lan.owner());
-        }
+        panel({370, 122, 660, atTitle ? 615.f : 659.f}, tr("游戏设置", "Settings"), Gear);
+        const Rect muteButton{772, 142, 169, 45};
+        hit(muteButton, Mute);
+        box(muteButton, 17, g.muted ? rgb(0xffccbb) : hot(muteButton) ? gold : ice);
+        icon(g.muted ? Silent : Volume, 797, 164, 25, 0, ink);
+        text(g.muted ? tr("已静音", "Muted") : tr("声音开启", "Sound on"), 824, 163, 17, ink, 0, 109);
+
+        text(tr("语言", "Language"), 417, 247, 22, ink, 0);
+        button({640, 222, 343, 49}, g.english ? "简体中文" : "English", Language, ice);
+        const auto levelRow = [&](float y, int level, Action control, std::string_view label, Color color) {
+            text(label, 417, y, 21, ink, 0, 132);
+            text(number(level * 10) + "%", 605, y, 18, g.muted ? grey : ink, 1);
+            button({640, y - 21, 50, 42}, "-", control, white, level > 0, -1, 27);
+            button({933, y - 21, 50, 42}, "+", control, white, level < 10, 1, 24);
+            for (int n = 0; n < 10; ++n) {
+                Rect area{700.f + 22 * n, y - 19, 22, 38};
+                hit(area, control, n + 1 - level);
+                const Color fill = hot(area) ? gold : n < level ? (g.muted ? grey : color) : rgb(0xd5e2e7);
+                box({area.x + 3, y - 12, 17, 26}, 6, fill);
+            }
+        };
+        levelRow(312, musicLevel, MusicLevel, tr("背景音乐", "Music"), blue);
+        levelRow(373, effectLevel, EffectLevel, tr("操作与事件", "Effects"), green);
+        text(tr("回合速度", "Turn speed"), 417, 433, 21, ink, 0);
+        button({640, 410, 343, 45}, paceLabel(), Speed, ice, !online() || lan.owner());
         const Label hints[]{{"放慢掷骰和移动，留出时间查看每步结果", "Longer rolls, moves and result pauses"},
                             {"以适中速度自动推进回合", "Automatic turns at a moderate pace"},
                             {"加快动画与等待，适合多人对局", "Shorter waits and faster animation"},
                             {"动画自动播放，关键步骤按空格继续", "Press Space at each decision and result"}};
         text(online() && !lan.owner() ? tr("由房主控制回合节奏", "The host controls the pace")
                                       : std::string(hints[int(g.pace)](g.english)),
-             700, 466, 17, grey, .5f, 469);
+             700, 479, 17, grey, .5f, 560);
         button({479, 505, 441, 55}, tr("玩法与快捷键", "Rules and shortcuts"), Help, white);
         if (!atTitle)
             button({479, 579, 441, 55}, online() ? tr("联机房间", "LAN room") : tr("返回主菜单", "Main menu"),

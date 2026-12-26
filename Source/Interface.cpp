@@ -20,7 +20,7 @@ std::string ticketText(Ticket t) {
     return number(t[0]) + "  " + number(t[1]) + "  " + number(t[2]);
 }
 
-Table::Table(be::Renderer2D& renderer, Game game, fs::path saveFile, be::AudioPlayer* player, unsigned short port)
+Table::Table(be::Renderer2D& renderer, Game game, fs::path saveFile, Sound* player, unsigned short port)
     : r(renderer), g(std::move(game)), preferredPort(port), file(std::move(saveFile)), audio(player) {
     const auto root = be::basePath() / "Assets";
     r.setFont(root / "Table.ttf");
@@ -31,7 +31,6 @@ Table::Table(be::Renderer2D& renderer, Game game, fs::path saveFile, be::AudioPl
     sprint = g.race;
     models.load(r);
     r.loadImage("pieces", root / "Pieces.png");
-    if (audio) audio->volume(be::Channel::Effect, .44f);
 }
 
 Page Table::page() const {
@@ -77,8 +76,67 @@ void Table::checkpoint() {
     }
 }
 
-void Table::sound(const char* effect) {
-    if (audio && !g.muted) audio->play(be::Channel::Effect, be::basePath() / "Assets" / effect);
+void Table::syncSound() {
+    if (!audio) return;
+    audio->levels(musicLevel, effectLevel, g.muted);
+    constexpr Score boards[]{Score::Arcade, Score::Express, Score::Lagoon};
+    const auto p = page();
+    audio->scene(atTitle ? Score::Marina : boards[g.map],
+                 p == Page::Winner || p == Page::Result || p == Page::Debt);
+}
+
+void Table::sound(Cue id, float gain, float pitch) {
+    if (audio) audio->play(id, gain, pitch);
+}
+
+void Table::uiSound(Action action) {
+    switch (action) {
+    case Roll:
+    case Mute:
+    case MusicLevel:
+    case EffectLevel: break;
+    case Rooms:
+    case Solo:
+    case Multiplayer:
+    case Help:
+    case Options:
+    case Market:
+    case Properties:
+    case Lotto:
+    case Rank:
+    case History:
+    case Inspect:
+    case Reset:
+    case Forfeit:
+    case Quit: sound(Cue::Open, .84f); break;
+    case Home:
+    case Close:
+    case Leave: sound(Cue::Back, .82f); break;
+    case Local:
+    case Resume:
+    case Launch:
+    case Host: sound(Cue::Join); break;
+    case Number:
+    case SelectStock:
+    case Step:
+    case Fewer:
+    case More:
+    case Seats:
+    case Race:
+    case Route: sound(Cue::Select, .75f); break;
+    case Pick: sound(Cue::Shuffle); break;
+    case Buy:
+    case SellShares:
+    case BuyShares:
+    case Mortgage:
+    case Purchase:
+    case Sell:
+    case Unlock:
+    case Pass:
+        // The move has its own sound, only after the host accepts it.
+        break;
+    default: sound(Cue::Tap, .86f); break;
+    }
 }
 
 void Table::changed(const Game& before) {
@@ -119,16 +177,7 @@ void Table::changed(const Game& before) {
             burstTile = i;
             burst = 1.f;
         }
-    if (g.phase == Phase::Rolling && previous != g.phase)
-        sound("Roll.wav");
-    else if (g.phase == Phase::Card && previous != g.phase)
-        sound("Flip.wav");
-    else if (burst == 1.f && money)
-        sound("Build.wav");
-    else if (money)
-        sound("Coin.wav");
-    else if (previous == Phase::Walking)
-        sound("Step.wav");
+    if (audio) audio->transition(before, g, self());
     if (g.phase != Phase::Walking) checkpoint();
 }
 
@@ -180,13 +229,15 @@ void Table::tick(float seconds) {
         hover[i] =
             std::lerp(hover[i], page() == Page::Board && hot(square(i)) ? 1.f : 0.f, 1 - std::exp(-16 * seconds));
     network();
+    syncSound();
     if (atTitle || (!online() && overlay != Page::Board)) return;
     const float prev = elapsed;
     const float rate = g.pace == Pace::Fast ? 2.7f : g.pace == Pace::Normal ? 1.5f : 1.f;
     elapsed += seconds * rate;
     if (g.phase == Phase::Rolling)
         for (float impact : {.61f, .87f}) {
-            if (prev < duration() * impact && elapsed >= duration() * impact) sound("Land.wav");
+            if (prev < duration() * impact && elapsed >= duration() * impact)
+                sound(Cue::Land, impact < .8f ? .82f : .55f, impact < .8f ? .91f : 1.12f);
         }
     if (elapsed >= duration() && !(manual() && canStep())) advanceTurn();
 }
@@ -230,7 +281,7 @@ void Table::act(Action action, int value) {
     const auto here = page();
     bool dirty = false;
     buttons.clear();
-    if (action != Roll && action != Mute) sound("Tap.wav");
+    uiSound(action);
     switch (action) {
     case Quit: show(Page::Quit); return;
     case Resume:
@@ -336,9 +387,19 @@ void Table::act(Action action, int value) {
         break;
     case Mute:
         g.muted = !g.muted;
-        sound("Tap.wav");
+        syncSound();
+        sound(Cue::Tap);
         dirty = true;
         break;
+    case MusicLevel:
+    case EffectLevel: {
+        auto& level = action == MusicLevel ? musicLevel : effectLevel;
+        level = std::clamp(level + value, 0, 10);
+        syncSound();
+        sound(Cue::Select, .88f, .86f + level * .04f);
+        saveOptions();
+        return;
+    }
     case Speed:
         if (online() && !lan.owner()) return;
         g.pace = Pace((int(g.pace) + 1) % 4);

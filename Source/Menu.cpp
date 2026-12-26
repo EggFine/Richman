@@ -15,11 +15,20 @@ void Table::openMenu(bool hasSave) {
                 const auto path = file.parent_path() / "settings.txt";
                 if (fs::exists(path)) {
                     const auto prefs = be::readFile(path, 32);
-                    if (prefs.size() == 3 && (prefs[0] == '0' || prefs[0] == '1') &&
+                    if ((prefs.size() == 3 || prefs.size() == 7) && (prefs[0] == '0' || prefs[0] == '1') &&
                         (prefs[1] == '0' || prefs[1] == '1') && prefs[2] >= '0' && prefs[2] <= '3') {
                         g.english = prefs[0] == '1';
                         g.muted = prefs[1] == '1';
                         g.pace = Pace(prefs[2] - '0');
+                        const auto readLevel = [&](size_t index, int fallback) {
+                            if (prefs.size() != 7 || prefs[index] < '0' || prefs[index] > '1' ||
+                                prefs[index + 1] < '0' || prefs[index + 1] > '9')
+                                return fallback;
+                            int v = (prefs[index] - '0') * 10 + prefs[index + 1] - '0';
+                            return v <= 10 ? v : fallback;
+                        };
+                        musicLevel = readLevel(3, 6);
+                        effectLevel = readLevel(5, 8);
                     }
                 }
             } catch (const std::exception&) {
@@ -31,12 +40,20 @@ void Table::openMenu(bool hasSave) {
     atTitle = true;
     choice = -1;
     show(Page::Board);
+    syncSound();
 }
 
 void Table::saveOptions() {
-    if (file.empty() || online()) return;
+    if (solo) {
+        solo->english = g.english;
+        solo->muted = g.muted;
+    }
+    if (file.empty()) return;
     try {
-        const std::string prefs{char('0' + g.english), char('0' + g.muted), char('0' + int(g.pace))};
+        const std::string prefs{
+            char('0' + g.english),       char('0' + g.muted),         char('0' + int(solo ? solo->pace : g.pace)),
+            char('0' + musicLevel / 10), char('0' + musicLevel % 10), char('0' + effectLevel / 10),
+            char('0' + effectLevel % 10)};
         be::writeFileReplacing(file.parent_path() / "settings.txt", prefs);
     } catch (const std::exception&) {
         saveFailed = true;
@@ -68,6 +85,7 @@ void Table::menuKey(SDL_Keycode k) {
         const int direction = (k == SDLK_UP || k == SDLK_LEFT) ? -1 : 1;
         choice = choice < first ? first : be::ui::wrapFocus(choice, direction, first, 6);
         mouse = {-1, -1};
+        sound(Cue::Select, .65f);
     } else if (k == SDLK_RETURN || k == SDLK_SPACE || k == SDLK_KP_ENTER)
         act(actions[std::max(first, choice)]);
     else if (k == SDLK_N)
