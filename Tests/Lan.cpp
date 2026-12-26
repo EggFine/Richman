@@ -46,6 +46,79 @@ struct Station {
     }
 };
 
+void marketSession() {
+    Station host, a, b, spectator, wrongPin;
+    constexpr auto address = "127.0.0.1";
+    CHECK(host.net.host(0, 3, false, 0, true, true, "3456"));
+    auto layout = host.game.layout;
+    std::swap(layout[1], layout[3]);
+    host.net.layout(layout);
+    auto port = host.net.port();
+    const auto wait = [&](auto complete) {
+        auto end = std::chrono::steady_clock::now() + 3s;
+        while (!complete()) {
+            CHECK(std::chrono::steady_clock::now() < end);
+            for (auto s : {&host, &a, &b, &spectator, &wrongPin}) s->net.poll(s->game);
+            std::this_thread::sleep_for(2ms);
+        }
+    };
+    CHECK(wrongPin.net.join(address, port, false, "1122"));
+    wait([&] { return wrongPin.net.status() == Lan::Status::Offline; });
+    CHECK(host.net.connected() == 1);
+    CHECK(a.net.join(address, port, false, "3456"));
+    CHECK(b.net.join(address, port, false, "3456"));
+    wait([&] { return a.net.connected() == 3 && b.net.connected() == 3; });
+    auto& g = host.game;
+    CHECK(host.net.start(g, 1234));
+    wait([&] { return a.net.status() == Lan::Status::Playing && b.net.status() == Lan::Status::Playing; });
+    CHECK(a.game.layout == layout && b.game.skills && g.advanced);
+    CHECK(spectator.net.join(address, port, true, "3456"));
+    wait([&] { return spectator.net.status() == Lan::Status::Playing; });
+    CHECK(spectator.net.watching() && host.net.connected() == 3 && host.net.viewers() == 1);
+    CHECK(!spectator.net.sendOrder(spectator.game, {Move::Roll}));
+    const int buyer = a.net.seat(), second = b.net.seat();
+    g.players[0].space = 5;
+    g.phase = Phase::Offer;
+    CHECK(g.choose(false));
+    CHECK(g.bid(0, 990));
+    host.net.publish(g);
+    wait([&] {
+        return a.game.phase == Phase::Auction && b.game.phase == Phase::Auction &&
+               spectator.game.phase == Phase::Auction;
+    });
+    CHECK(spectator.game.auction.bids[0] == sealed && a.game.auction.bids[0] == sealed);
+    CHECK(!applyOrder(g, buyer, {Move::Bid, 0, 4000, {}, g.decision - 1}));
+    a.net.sendOrder(a.game, {Move::Bid, 0, 1350, {}, g.decision});
+    b.net.sendOrder(b.game, {Move::Bid, 0, 1160, {}, g.decision});
+    wait([&] {
+        return a.game.phase == Phase::Ending && b.game.phase == Phase::Ending &&
+               spectator.game.phase == Phase::Ending;
+    });
+    CHECK(g.deeds[5].owner == buyer && a.game.current().cash == 15000 && g.players[buyer].cash == 13650);
+    CHECK(g.players[second].cash == 15000 && g.save(true) == spectator.game.save(true));
+    g.phase = Phase::Ready;
+    CHECK(g.propose({buyer, -1, 5, 1800}));
+    host.net.publish(g);
+    wait([&] { return a.game.phase == Phase::Deal; });
+    CHECK(!applyOrder(g, second, {Move::Answer, 1, 0, {}, g.decision}));
+    a.net.sendOrder(a.game, {Move::Answer, 1, 0, {}, g.decision});
+    wait([&] { return a.game.deeds[5].owner == 0 && b.game.deeds[5].owner == 0; });
+    CHECK(g.players[buyer].cash == 15450 && g.current().cash == 13200);
+    a.net.leave();
+    wait([&] { return g.players[buyer].bot && b.game.players[buyer].bot; });
+    CHECK(a.net.canReturn() && a.net.reconnect());
+    wait([&] { return a.net.status() == Lan::Status::Playing && !b.game.players[buyer].bot; });
+    CHECK(a.net.seat() == buyer && !a.game.players[buyer].bot && a.game.save(true) == g.save(true));
+    for (int i = 0; i < 35; ++i) {
+        ++g.serial;
+        host.net.publish(g);
+        wait([&] {
+            return a.game.serial == g.serial && b.game.serial == g.serial && spectator.game.serial == g.serial;
+        });
+    }
+    CHECK(a.game.save(true) == g.save(true) && b.game.save(true) == g.save(true));
+}
+
 void run(int role, unsigned short port) {
     Station host;
     std::array<Station, 7> guests;
@@ -118,9 +191,10 @@ int main(int argc, char** argv) try {
     CHECK(!applyOrder(g, 1, {Move::Roll}) && !applyOrder(g, 0, {Move::Trade, 999, 5000}));
     CHECK(!applyOrder(g, 0, {Move::Buy}) && !applyOrder(g, 0, {Move::Sell, -1}));
     CHECK(applyOrder(g, 0, {Move::Roll}) && !applyOrder(g, 0, {Move::Roll}));
-    if (argc == 1)
+    if (argc == 1) {
         run(0, 0);
-    else if (std::string_view(argv[1]) == "--server")
+        marketSession();
+    } else if (std::string_view(argv[1]) == "--server")
         run(1, 0);
     else if (argc == 3 && std::string_view(argv[1]) == "--client")
         run(2, static_cast<unsigned short>(std::stoi(argv[2])));

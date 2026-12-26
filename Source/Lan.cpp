@@ -1,29 +1,33 @@
 #include "Lan.hpp"
+#include "Core/Replay.hpp"
+#include "Network/Channel.hpp"
 #include <algorithm>
 #include <array>
 #include <chrono>
-#include <cstring>
+#include <random>
 #include <sstream>
 #include <utility>
-#ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#include <iphlpapi.h>
-#else
-#include <arpa/inet.h>
-#include <fcntl.h>
-#include <netinet/tcp.h>
-#include <ifaddrs.h>
-#include <sys/socket.h>
-#include <unistd.h>
-#endif
 
 namespace rich {
 bool applyOrder(Game& game, int seat, Order order) {
-    if (game.turn != seat || game.current().bot || game.current().out) return false;
+    if (seat < 0 || seat >= game.count() || game.players[seat].bot || game.players[seat].out) return false;
+    if (order.type == Move::Bid || order.type == Move::Answer || order.type == Move::Defend) {
+        if (order.decision != game.decision) return false;
+        if (order.type == Move::Bid) return game.bid(seat, order.quantity);
+        if (order.type == Move::Answer)
+            return (order.index == 0 || order.index == 1) && game.respond(seat, order.index == 1);
+        return game.defend(seat, order.index);
+    }
+    if (game.turn != seat) return false;
     switch (order.type) {
+    case Move::Bid:
+    case Move::Answer:
+    case Move::Defend: return false;
+    case Move::Propose:
+        return game.propose({order.index, order.numbers[0], order.numbers[1], order.quantity, order.numbers[2]});
+    case Move::Shop: return game.shop(order.index);
+    case Move::UseItem: return game.use(order.index, order.numbers[0]);
+    case Move::Develop: return game.develop(order.index, order.numbers[0]);
     case Move::Roll: return game.roll();
     case Move::Buy: return game.choose(true);
     case Move::Pass: return game.choose(false);
@@ -42,264 +46,183 @@ bool applyOrder(Game& game, int seat, Order order) {
 namespace {
 using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
-#ifdef _WIN32
-using Socket = SOCKET;
-using Length = int;
-constexpr Socket invalid = INVALID_SOCKET;
-struct Network {
-    WSADATA data{};
-    bool ready = WSAStartup(MAKEWORD(2, 2), &data) == 0;
-    ~Network() {
-        if (ready) WSACleanup();
-    }
-};
-bool blocked() {
-    return WSAGetLastError() == WSAEWOULDBLOCK;
+constexpr size_t maxPayload = 512 * 1024 + 256;
+constexpr auto hello = "RICHMAN/82";
+std::string token() {
+    std::random_device rd;
+    std::string s;
+    for (int i = 0; i < 4; ++i) s += std::to_string(rd()) + ".";
+    return s;
 }
-void closeSocket(Socket s) {
-    closesocket(s);
+bool validPin(const std::string& pin) {
+    return pin.size() <= 8 && pin.find_first_not_of("0123456789") == std::string::npos;
 }
-bool asyncSocket(Socket s) {
-    u_long one = 1;
-    return !ioctlsocket(s, FIONBIO, &one);
-}
-constexpr int flags = 0;
-#else
-using Socket = int;
-using Length = socklen_t;
-constexpr Socket invalid = -1;
-struct Network {
-    bool ready = true;
-};
-bool blocked() {
-    return errno == EWOULDBLOCK || errno == EAGAIN || errno == EINPROGRESS || errno == EINTR;
-}
-void closeSocket(Socket s) {
-    close(s);
-}
-bool asyncSocket(Socket s) {
-    return fcntl(s, F_SETFL, O_NONBLOCK) != -1;
-}
-constexpr int flags = MSG_NOSIGNAL;
-#endif
-constexpr size_t maxPayload = 512 * 1024 + 128;
-constexpr auto hello = "RICHMAN/8";
 struct Peer {
-    Socket fd = invalid;
-    std::string input, output;
-    bool joined{}, connecting{}, dead{};
+    std::unique_ptr<be::net::Channel> channel;
+    bool joined{}, viewer{};
     int seat = -1;
-    Clock::time_point last = Clock::now(), pulse = last;
-    ~Peer() {
-        if (fd != invalid) closeSocket(fd);
-    }
-    bool setup(Socket s) {
-        fd = s;
-        if (s == invalid || !asyncSocket(s)) return false;
-        const int on = 1;
-        setsockopt(s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&on), sizeof(on));
-        return true;
-    }
-    void push(std::string_view data) {
-        if (data.size() > maxPayload || output.size() + data.size() > maxPayload * 3) {
-            dead = true;
-            return;
-        }
-        const uint32_t n = htonl(uint32_t(data.size()));
-        output.append(reinterpret_cast<const char*>(&n), 4);
-        output.append(data);
-    }
-    void flush() {
-        if (connecting || output.empty() || dead) return;
-        const int n = int(::send(fd, output.data(), int(output.size()), flags));
-        if (n > 0)
-            output.erase(0, n);
-        else if (!n || !blocked())
-            dead = true;
-    }
-    void pump(bool server) {
-        const auto now = Clock::now();
-        if (now - last > (joined ? 22s : 6s)) {
-            dead = true;
-            return;
-        }
-        if (connecting) {
-            fd_set good, bad;
-            FD_ZERO(&good);
-            FD_ZERO(&bad);
-            FD_SET(fd, &good);
-            FD_SET(fd, &bad);
-            timeval tv{};
-            if (select(int(fd + 1), nullptr, &good, &bad, &tv) <= 0) return;
-            int code = 0;
-            Length len = sizeof(code);
-            if (FD_ISSET(fd, &bad) ||
-                getsockopt(fd, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&code), &len) || code) {
-                dead = true;
-                return;
-            }
-            connecting = false;
-        }
-        if (joined && now - pulse > 4s) {
-            pulse = now;
-            push("P");
-        }
-        flush();
-        char bytes[16384];
-        for (int k = 0; k < 12; ++k) {
-            const int n = int(recv(fd, bytes, sizeof(bytes), 0));
-            if (n <= 0) {
-                if (!n || !blocked()) dead = true;
-                break;
-            }
-            input.append(bytes, n);
-            if (input.size() > (server ? 8192 : maxPayload * 3)) {
-                dead = true;
-                break;
-            }
-        }
-    }
-    std::optional<std::string> pop(bool server) {
-        if (input.size() < 4) return {};
-        uint32_t net;
-        std::memcpy(&net, input.data(), 4);
-        const size_t length = ntohl(net);
-        if (!length || length > (server ? 128 : maxPayload)) {
-            dead = true;
-            return {};
-        }
-        if (input.size() < 4 + length) return {};
-        auto msg = input.substr(4, length);
-        input.erase(0, length + 4);
-        last = Clock::now();
-        return msg;
+    Clock::time_point pulse = Clock::now();
+    uint64_t revision{};
+    explicit Peer(std::unique_ptr<be::net::Channel> c) : channel(std::move(c)) {}
+    void push(std::string_view data) { channel->send(data); }
+    void reject() {
+        push("F");
+        channel->flush();
+        channel->close();
     }
 };
-std::string ipText(sockaddr* address) {
-    if (!address || address->sa_family != AF_INET) return {};
-    auto* ip = reinterpret_cast<sockaddr_in*>(address);
-    uint32_t a = ntohl(ip->sin_addr.s_addr);
-    if (a >> 24 != 10 && a >> 20 != 0xac1 && a >> 16 != 0xc0a8) return {};
-    char buffer[INET_ADDRSTRLEN]{};
-    if (!inet_ntop(AF_INET, &ip->sin_addr, buffer, sizeof(buffer))) return {};
-    return buffer;
-}
+struct ReturnSeat {
+    std::string ip, key;
+    unsigned short port{};
+};
 } // namespace
-
 std::string Lan::address() {
-    std::string found;
-    auto accept = [&](sockaddr* addr) {
-        const auto ip = ipText(addr);
-        if (!ip.empty() && (found.empty() || ip.starts_with("192.168."))) found = ip;
-    };
-#ifdef _WIN32
-    ULONG size = 16384;
-    std::vector<unsigned char> storage(size);
-    for (int attempt = 0; attempt < 3; ++attempt) {
-        auto* first = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(storage.data());
-        const auto err = GetAdaptersAddresses(AF_INET, GAA_FLAG_INCLUDE_GATEWAYS, nullptr, first, &size);
-        if (err == ERROR_BUFFER_OVERFLOW) {
-            storage.resize(size);
-            continue;
-        }
-        if (!err)
-            for (auto* a = first; a; a = a->Next)
-                if (a->OperStatus == IfOperStatusUp && a->FirstGatewayAddress)
-                    for (auto* u = a->FirstUnicastAddress; u; u = u->Next) accept(u->Address.lpSockaddr);
-        break;
-    }
-#else
-    ifaddrs* addresses = nullptr;
-    if (!getifaddrs(&addresses)) {
-        for (auto* a = addresses; a; a = a->ifa_next) accept(a->ifa_addr);
-        freeifaddrs(addresses);
-    }
-#endif
-    return found;
+    return be::net::localAddress();
 }
 
 struct Lan::Impl {
-    Network network;
-    Peer listener;
+    be::net::Channel listener{maxPayload};
     std::vector<std::unique_ptr<Peer>> peers;
     Status status = Status::Offline;
     Error error = Error::None;
-    bool host{}, sprint{};
-    int seat{}, map{}, cap = 8, connected = 1;
+    bool host{}, sprint{}, advanced{}, skills{}, viewer{};
+    int seat{}, map{}, cap = 8, connected = 1, observers{};
     unsigned short port = gamePort;
     uint64_t revision{};
+    std::string pin, previous;
+    std::vector<int> layout;
+    ReturnSeat cached;
+    std::array<std::string, maxPlayers> keys;
+    bool connectedAt(int i) const {
+        return std::ranges::any_of(peers, [&](auto& p) { return p->joined && !p->viewer && p->seat == i; });
+    }
+    void identify(Peer& p) {
+        std::ostringstream msg;
+        msg << "L " << p.seat << ' ' << connected << ' ' << cap << ' ' << map << ' ' << sprint << ' ' << p.viewer
+            << ' ' << observers << ' ' << (p.viewer ? "-" : keys[p.seat]);
+        p.push(msg.str());
+    }
     void lobby() {
         connected = 1;
         for (auto& p : peers)
-            if (p->joined) p->seat = connected++;
-        for (auto& p : peers)
-            if (p->joined) {
-                std::ostringstream msg;
-                msg << "L " << p->seat << ' ' << connected << ' ' << cap << ' ' << map << ' ' << sprint;
-                p->push(msg.str());
+            if (p->joined && !p->viewer) {
+                p->seat = connected++;
+                keys[p->seat] = token();
             }
+        for (auto& p : peers)
+            if (p->joined) identify(*p);
     }
     void broadcast(const Game& game) {
-        const auto data = "S " + std::to_string(++revision) + "\n" + game.save(true);
+        const auto state = game.save(true);
+        const auto patch = be::difference(previous, state);
+        const auto old = revision++;
         for (auto& p : peers)
             if (p->joined) {
-                p->push(data);
-                p->flush();
+                const bool full =
+                    p->revision != old || old == 0 || revision % 32 == 0 || patch.size() >= state.size();
+                const auto header = std::string(full ? "S " : "D ") + std::to_string(revision) + " " +
+                                    std::to_string(observers) + "\n";
+                p->push(header + (full ? state : patch));
+                p->channel->flush();
+                p->revision = revision;
             }
+        previous = state;
     }
-    bool receive(Peer& p, const std::string& data, Game& game) {
-        if (!p.joined && host) {
-            if (data != hello || status != Status::Lobby || connected >= cap) {
-                p.dead = true;
-                return false;
-            }
+    bool acceptPeer(Peer& p, std::istringstream& in, Game& game) {
+        std::string version, code, secret;
+        bool watch{};
+        if (!(in >> version >> code >> secret >> watch) || version != hello) {
+            p.reject();
+            return false;
+        }
+        if (watch && observers < 8 && pin == code) {
+            p.joined = p.viewer = true;
+            p.seat = 0;
+            ++observers;
+        } else if (!watch && status == Status::Lobby && connected < cap && code == pin && secret == "-") {
             p.joined = true;
+        } else if (!watch && status == Status::Playing && secret != "-") {
+            for (int i = 1; i < cap; ++i)
+                if (!keys[i].empty() && keys[i] == secret && game.players[i].bot && !connectedAt(i) &&
+                    game.phase != Phase::Over) {
+                    p.joined = true;
+                    p.seat = i;
+                    game.players[i].bot = false;
+                    if (game.turn == i && game.phase == Phase::Trading) game.phase = Phase::Ready;
+                    ++connected;
+                    break;
+                }
+        }
+        if (!p.joined) {
+            p.reject();
+            return false;
+        }
+        if (status == Status::Lobby) {
             lobby();
             return false;
         }
-        if (data == "P") return false;
-        std::istringstream in(data);
+        identify(p);
+        broadcast(game);
+        return true;
+    }
+    bool receive(Peer& p, const std::string& message, Game& game) {
+        std::istringstream in(message);
+        if (host && !p.joined) return acceptPeer(p, in, game);
+        if (message == "P") return false;
         char op;
         if (!(in >> op)) {
-            p.dead = true;
+            p.channel->close();
             return false;
         }
         if (host) {
             uint64_t id;
             int type;
-            Order order;
-            auto& n = order.numbers;
-            if (op != 'C' || !(in >> id >> type >> order.index >> order.quantity >> n[0] >> n[1] >> n[2]) ||
-                type < 0 || type > int(Move::Ticket)) {
-                p.dead = true;
+            Order o;
+            auto& n = o.numbers;
+            if (op != 'C' || !(in >> id >> type >> o.index >> o.quantity >> n[0] >> n[1] >> n[2] >> o.decision) ||
+                type < 0 || type > int(Move::Develop)) {
+                p.channel->close();
                 return false;
             }
-            if (status != Status::Playing || revision != id) return false;
-            order.type = Move(type);
-            if (!applyOrder(game, p.seat, order)) return false;
+            if (status != Status::Playing || p.viewer) return false;
+            o.type = Move(type);
+            // Parallel bids address the auction, not the snapshot after a competing bid.
+            if (id != revision && o.type != Move::Bid) return false;
+            if (!applyOrder(game, p.seat, o)) return false;
             broadcast(game);
             return true;
         }
         if (op == 'L' && status != Status::Playing) {
-            if (!(in >> seat >> connected >> cap >> map >> sprint) || connected < 2 || connected > cap ||
-                cap > maxPlayers || seat < 1 || seat >= connected || map < 0 || map >= int(std::size(maps))) {
-                p.dead = true;
+            std::string secret;
+            if (!(in >> seat >> connected >> cap >> map >> sprint >> viewer >> observers >> secret) ||
+                connected < 1 || connected > cap || cap < 2 || cap > maxPlayers || seat < 0 || seat >= cap ||
+                map < 0 || map >= int(std::size(maps)) || secret.size() > 64 ||
+                (viewer ? seat != 0 : seat == 0)) {
+                p.channel->close();
                 return false;
             }
+            cached.key = viewer ? "" : secret;
             status = Status::Lobby;
             p.joined = true;
-        } else if (op == 'S' && p.joined) {
+            return false;
+        }
+        if ((op == 'S' || op == 'D') && p.joined) {
             uint64_t seq;
-            if (!(in >> seq) || seq <= revision || in.get() != '\n') {
-                p.dead = true;
+            if (!(in >> seq >> observers) || seq <= revision || observers < 0 || observers > 8 ||
+                (op == 'D' && seq != revision + 1) || in.get() != '\n') {
+                p.channel->close();
                 return false;
             }
-            auto state = Game::load(std::string_view(data).substr(data.find('\n') + 1));
+            const auto bytes = std::string_view(message).substr(message.find('\n') + 1);
+            auto body = op == 'D' ? be::patched(previous, bytes, 512 * 1024)
+                                  : std::optional<std::string>(std::string(bytes));
+            auto state = body ? Game::load(*body, true) : std::nullopt;
             if (!state || state->count() != cap || state->map != map || state->race != sprint ||
-                state->players[seat].bot) {
-                p.dead = true;
+                (!viewer && state->players[seat].bot)) {
+                p.channel->close();
                 return false;
             }
+            previous = std::move(*body);
             revision = seq;
             connected = int(std::ranges::count(state->players, false, &Player::bot));
             state->english = game.english;
@@ -307,14 +230,12 @@ struct Lan::Impl {
             game = std::move(*state);
             status = Status::Playing;
             return true;
-        } else {
-            if (op == 'F') error = Error::Full;
-            p.dead = true;
         }
+        if (op == 'F') error = Error::Full;
+        p.channel->close();
         return false;
     }
 };
-
 Lan::Lan() : impl(std::make_unique<Impl>()) {}
 Lan::~Lan() = default;
 Lan::Status Lan::status() const {
@@ -344,70 +265,91 @@ bool Lan::race() const {
 unsigned short Lan::port() const {
     return impl->port;
 }
-void Lan::leave() {
-    impl = std::make_unique<Impl>();
+bool Lan::watching() const {
+    return impl->viewer;
 }
-
-bool Lan::host(int map, int capacity, bool sprint, unsigned short port) {
+int Lan::viewers() const {
+    return impl->observers;
+}
+bool Lan::canReturn() const {
+    return !impl->cached.key.empty() && status() == Status::Offline;
+}
+void Lan::leave() {
+    const auto saved =
+        (impl->status == Status::Playing || impl->status == Status::Offline) && !impl->host && !impl->viewer
+            ? impl->cached
+            : ReturnSeat{};
+    impl = std::make_unique<Impl>();
+    impl->cached = saved;
+}
+bool Lan::host(int map, int capacity, bool sprint, unsigned short port, bool advanced, bool skills,
+               std::string code) {
     leave();
     auto& l = *impl;
-    if (capacity < 2 || capacity > maxPlayers || map < 0 || map >= int(std::size(maps))) {
+    if (capacity < 2 || capacity > maxPlayers || map < 0 || map >= int(std::size(maps)) || !validPin(code)) {
         l.error = Error::Invalid;
         return false;
     }
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_port = htons(port);
-    addr.sin_addr.s_addr = htonl(port ? INADDR_ANY : INADDR_LOOPBACK);
-    Length len = sizeof(addr);
-    if (!l.network.ready || !l.listener.setup(socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)) ||
-        bind(l.listener.fd, reinterpret_cast<sockaddr*>(&addr), len) || listen(l.listener.fd, 12) ||
-        getsockname(l.listener.fd, reinterpret_cast<sockaddr*>(&addr), &len)) {
+    if (!l.listener.listen(port, 12, !port)) {
         l.error = Error::Busy;
         return false;
     }
-    l.status = Status::Lobby;
-    l.port = ntohs(addr.sin_port);
-    l.map = map;
-    l.sprint = sprint;
-    l.cap = capacity;
+    l.port = l.listener.port();
     l.host = true;
+    l.status = Status::Lobby;
+    l.map = map;
+    l.cap = capacity;
+    l.sprint = sprint;
+    l.advanced = advanced;
+    l.skills = skills;
+    l.pin = code.empty() ? "-" : code;
     return true;
 }
 
-bool Lan::join(const std::string& ip, unsigned short port) {
+bool Lan::join(const std::string& ip, unsigned short port, bool watch, std::string code) {
+    const auto saved = impl->cached;
+    const bool returning = !watch && saved.ip == ip && saved.port == port && !saved.key.empty() && code == "@";
     leave();
     auto& l = *impl;
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_port = htons(port);
-    if (inet_pton(AF_INET, ip.c_str(), &addr.sin_addr) != 1 || !port) {
+    if (returning) {
+        l.cached = saved;
+        code.clear();
+    } else
+        l.cached = {};
+    if (!port || !validPin(code)) {
         l.error = Error::Invalid;
         return false;
     }
-    auto peer = std::make_unique<Peer>();
-    if (!l.network.ready || !peer->setup(socket(AF_INET, SOCK_STREAM, IPPROTO_TCP))) {
+    auto channel = std::make_unique<be::net::Channel>(maxPayload);
+    if (!channel->connect(ip, port)) {
         l.error = Error::Failed;
         return false;
     }
-    if (connect(peer->fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
-        if (!blocked()) {
-            l.error = Error::Failed;
-            return false;
-        }
-        peer->connecting = true;
-    }
-    peer->push(hello);
-    l.status = Status::Connecting;
+    auto peer = std::make_unique<Peer>(std::move(channel));
+    peer->push(std::string(hello) + " " + (code.empty() ? "-" : code) + " " + (returning ? saved.key : "-") +
+               (watch ? " 1" : " 0"));
+    l.cached.ip = ip;
+    l.cached.port = port;
     l.port = port;
+    l.viewer = watch;
+    l.status = Status::Connecting;
     l.peers.push_back(std::move(peer));
     return true;
 }
+bool Lan::reconnect() {
+    if (!canReturn()) return false;
+    const auto saved = impl->cached;
+    return join(saved.ip, saved.port, false, "@");
+}
 
+void Lan::layout(const std::vector<int>& slots) {
+    if (owner() && status() == Status::Lobby) impl->layout = slots;
+}
 bool Lan::start(Game& game, std::uint32_t seed) {
     auto& l = *impl;
     if (l.status != Status::Lobby || !l.host || l.connected < 2) return false;
-    Game fresh(seed, l.map, l.cap, l.connected, l.sprint);
+    Game fresh(seed, l.map, l.cap, l.connected, l.sprint, l.advanced, l.skills);
+    if (!l.layout.empty() && !fresh.setLayout(l.layout)) return false;
     fresh.english = game.english;
     fresh.muted = game.muted;
     fresh.pace = game.pace;
@@ -421,64 +363,78 @@ void Lan::publish(const Game& game) {
     if (impl->host && status() == Status::Playing) impl->broadcast(game);
 }
 
-bool Lan::sendOrder(Game& game, Order o) {
-    if (status() == Status::Offline) return applyOrder(game, 0, o);
-    if (status() != Status::Playing || game.turn != seat()) return false;
-    if (owner()) return applyOrder(game, seat(), o);
+bool Lan::sendOrder(Game& game, Order order) {
+    if (status() == Status::Offline) return applyOrder(game, 0, order);
+    if (status() != Status::Playing || watching()) return false;
+    if (owner()) return applyOrder(game, seat(), order);
+    if (game.turn != seat() && order.type != Move::Bid && order.type != Move::Answer) return false;
     std::ostringstream msg;
-    msg << "C " << impl->revision << ' ' << int(o.type) << ' ' << o.index << ' ' << o.quantity;
-    for (int n : o.numbers) msg << ' ' << n;
+    msg << "C " << impl->revision << ' ' << int(order.type) << ' ' << order.index << ' ' << order.quantity;
+    for (int n : order.numbers) msg << ' ' << n;
+    msg << ' ' << order.decision;
     impl->peers.front()->push(msg.str());
-    impl->peers.front()->flush();
-    return false; // Only the authoritative snapshot changes the local game.
+    impl->peers.front()->channel->flush();
+    return false;
 }
 
 bool Lan::poll(Game& game) {
     auto& l = *impl;
     if (l.status == Status::Offline) return false;
-    if (l.host) {
+    if (l.host)
         for (int i = 0; i < 8; ++i) {
-            auto fd = accept(l.listener.fd, nullptr, nullptr);
-            if (fd == invalid) break;
-            auto p = std::make_unique<Peer>();
-            if (!p->setup(fd)) continue;
-            if (l.status != Status::Lobby || int(l.peers.size()) >= l.cap - 1) {
-                p->push("F");
-                p->flush();
-            } else
+            auto c = l.listener.accept();
+            if (!c) break;
+            auto p = std::make_unique<Peer>(std::move(c));
+            if (l.peers.size() >= 20)
+                p->reject();
+            else
                 l.peers.push_back(std::move(p));
         }
-    }
     bool changed = false;
     for (auto& p : l.peers) {
-        p->pump(l.host);
+        auto& ch = *p->channel;
+        if (p->joined && Clock::now() - p->pulse > 4s) {
+            p->push("P");
+            p->pulse = Clock::now();
+        }
+        ch.poll(l.host ? 256 : maxPayload, p->joined ? 22s : 6s);
         for (int n = 0; n < 32; ++n) {
-            const auto data = p->pop(l.host);
+            const auto data = ch.receive();
             if (!data) break;
             if (l.receive(*p, *data, game)) {
                 changed = true;
                 break;
             }
-            if (p->dead) break;
+            if (ch.closed()) break;
         }
-        p->flush();
-        if (!p->dead) continue;
+        ch.flush();
+        if (!ch.closed()) continue;
         if (!l.host) {
             const Error why = l.error == Error::Full           ? Error::Full
                               : l.status == Status::Connecting ? Error::Failed
                                                                : Error::Lost;
+            const bool lobbyDisconnect = l.status == Status::Lobby;
+            const auto saved = l.cached;
             leave();
             impl->error = why;
+            if (!saved.key.empty() && !lobbyDisconnect) impl->cached = saved;
             return false;
         }
-        if (p->joined && l.status == Status::Playing) {
-            game.takeOver(p->seat);
-            --l.connected;
-            changed = true;
-            l.broadcast(game);
+        if (p->joined) {
+            p->joined = false;
+            if (p->viewer) --l.observers;
+            if (l.status == Status::Playing) {
+                if (!p->viewer) {
+                    game.takeOver(p->seat);
+                    --l.connected;
+                }
+                l.broadcast(game);
+                changed = true;
+            }
         }
     }
-    if (std::erase_if(l.peers, [](auto& p) { return p->dead; }) && l.status == Status::Lobby) l.lobby();
+    if (std::erase_if(l.peers, [](const auto& p) { return p->channel->closed(); }) && l.status == Status::Lobby)
+        l.lobby();
     return changed;
 }
 } // namespace rich

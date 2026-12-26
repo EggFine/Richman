@@ -15,7 +15,7 @@ Rect cell(int i, int size) {
 }
 
 void Table::draw() {
-    buttons.clear();
+    buttons.begin();
     r.begin(rgb(0xb2eafa));
     if (atTitle)
         menu();
@@ -25,8 +25,9 @@ void Table::draw() {
         side();
         effects();
     }
+    if (replaying()) playbackBar();
     if (page() != Page::Board && page() != Page::Menu) {
-        buttons.clear();
+        buttons.begin();
         const float t = std::min(1.f, pageTime * 6);
         r.fill({0, 0, 1400, 900}, rgb(0x061730, uint8_t(90 + 75 * t)));
         slide = std::round((1 - t) * (1 - t) * 18);
@@ -38,9 +39,11 @@ void Table::draw() {
             particles({874, 331}, (clock - .13f) / 1.35f, 55, true);
         }
     }
-    if (saveFailed) {
+    if (saveFailed || tapeFull) {
         box({427, 10, 546, 40}, 16, red);
-        text(tr("存档不可用，本局进度可能丢失", "Save unavailable. Progress may be lost."), 700, 29, 18, white);
+        text(tapeFull ? tr("回放存储已满", "Replay storage is full")
+                      : tr("存档不可用，本局进度可能丢失", "Save unavailable. Progress may be lost."),
+             700, 29, 18, white);
     }
 }
 
@@ -52,15 +55,21 @@ void Table::boardView() {
     box({27, 28, 846, 841}, 25, rgb(0x195165));
     const float edge = square(g.size() / 2 + 1).x;
     scenery(edge);
-    for (int i = 0; i < g.size(); ++i) tile(i);
+    for (int i = 0; i < g.size(); ++i) {
+        tile(i);
+        const auto b = square(i);
+        if (g.barriers[i] >= 0) icon(Siren, b.x + 13, b.y + 18, 28);
+        if (g.deeds[i].closed) icon(Bars, b.x + b.w - 13, b.y + 13, 28);
+    }
     center();
-    const Rect rooms{568, 153, 176, 47};
-    const bool over = hot(rooms) && page() == Page::Board;
-    hit(rooms, Rooms);
-    frame(rooms, 21, over ? gold : paper, 4);
+    const Rect roomsButton{568, 153, 176, 47};
+    const bool over = hot(roomsButton) && page() == Page::Board;
+    hit(roomsButton, Rooms);
+    frame(roomsButton, 21, over ? gold : paper, 4);
     icon(House, 596, 175, 29);
     text(online() ? tr("联机房间", "LAN room") : tr("地图与联机", "Maps & LAN"), 611, 174, 18, ink, 0, 118);
     actorBadge();
+    if (!replaying()) controls();
     tokens();
 }
 
@@ -117,6 +126,8 @@ void Table::tile(int i) {
             box({b.x + 11, y + 6, b.w - 22, 3}, 2, rgb(0xffffff, 102));
         }
         text(tileName(i), x, y + 45 * k, int(23 * k + 1), ink, .5f, b.w - 9);
+        if (g.advanced && g.district(i, d.owner))
+            icon(Spark, x + b.w * .377f, y + 41 * k, 13 * k, 0, rgb(0xe09100));
         const auto price = number(d.owner < 0 ? t.price : g.rent(i));
         const int font = int(17 * k + 2);
         const auto w = std::min(b.w - 27 * k, r.measure(price, {font, ink}).x);
@@ -145,12 +156,12 @@ void Table::center() {
         const int i = g.position();
         const auto& d = g.deeds[i];
         const bool upgrade = d.owner == g.turn;
-        slide = std::round(18 * std::pow(1 - std::min(elapsed * 6, 1.f), 3.f));
+        slide = std::round(animation.value(2));
         frame({203, 469, 494, 241}, 27, paper, 7);
         models.building(r, upgrade ? std::min(maxLevel, d.level + 1) : 0, {256, 504 + slide}, 104,
                         -.51f + .25f * std::sin(time * 2));
         text(tileName(i), 307, 514, 33, ink, 0, 192);
-        text(cash(g.tiles[i].price), 666, 514, 29, ink, 1);
+        text(cash(g.priceToBuild(i)), 666, 514, 29, ink, 1);
         r.fill({233, 556 + slide, 434, 2}, rgb(0xe5dfce));
         text(upgrade ? tr("升级后租金", "Rent after upgrade") : tr("过路租金", "Rent per visit"), 239, 587, 21,
              grey, 0);
@@ -162,7 +173,8 @@ void Table::center() {
                                          : tr("正在考虑购买", " is considering a purchase")),
                  450, 650, 23, team[g.turn]);
         else {
-            button({231, 624, 150, 58}, tr("放弃", "Pass"), Pass, ice);
+            button({231, 624, 150, 58}, g.advanced && !upgrade ? tr("进入拍卖", "Auction") : tr("放弃", "Pass"),
+                   Pass, ice);
             button({395, 624, 275, 58},
                    d.mortgaged   ? tr("已抵押", "Mortgaged")
                    : !g.canBuy() ? tr("现金不足", "Need more cash")
@@ -185,7 +197,8 @@ void Table::center() {
         if (g.current().prison && g.current().keys)
             button({333, 563, 234, 46}, tr("使用出狱卡", "Use jail pass"), Unlock, white);
     }
-    if (phase == Phase::Arrived || phase == Phase::Ending || phase == Phase::Debt || phase == Phase::Lottery) {
+    if (phase == Phase::Arrived || phase == Phase::Ending || phase == Phase::Defense || phase == Phase::Auction ||
+        phase == Phase::Debt || phase == Phase::Lottery) {
         if (g.city(g.position())) {
             const auto& d = g.deeds[g.position()];
             models.building(r, d.level, {450, 489}, 192, -.47f + std::sin(time) * .24f);
@@ -205,7 +218,9 @@ void Table::center() {
              2);
         if (!waiting) {
             box({364, 706, 172, 34}, 16, rgb(0x075976));
-            text(tr("按空格掷骰", "Space to roll"), 450, 721, 16, white);
+            text(g.guided ? tr("已指定 ", "Set to ") + number(g.guided) + tr(" 步", " steps")
+                          : tr("按空格掷骰", "Space to roll"),
+                 450, 721, 16, white);
         }
     } else
         turnPanel();
@@ -243,7 +258,7 @@ void Table::tokens() {
         const bool moving = id == g.turn && g.phase == Phase::Walking;
         float tilt = 0, jump = 0;
         if (moving) {
-            const float t = std::clamp(elapsed / (duration() * .87f), 0.f, 1.f);
+            const float t = animation.value(1);
             float other{};
             const auto next = anchor((pos + 1) % g.size(), other);
             p.x = std::lerp(p.x, next.x, t);
@@ -273,6 +288,7 @@ void Table::side() {
     icon(SpeedIcon, 1224, 70, 21, 0, ink);
     text(paceLabel(), 1263, 69, 17, ink, .5f, 60);
     circleButton(1343, 71, Gear, Options);
+    if (smart && canChange && !replaying() && !manual()) text(tr("AI 简看", "Brief AI"), 1254, 113, 15, ink);
     const Rect bar{909, 134, 462, 51};
     box(bar, 16, rgb(0xf6fbff, 245));
     icon(Calendar, 940, 159, 31);
@@ -406,6 +422,25 @@ std::string Table::caption(const Entry& e) const {
     case Event::Boost: return who + tr("加速前进三格", " advanced 3 more");
     case Event::Portfolio:
         return who + tr("调整资产  ", " adjusted assets  ") + (e.amount > 0 ? "+" : "") + value;
+    case Event::AuctionOpened: return where() + tr("开拍  底价 ", " up for auction  ") + value;
+    case Event::BidWon: return who + tr("竞得", " won ") + where() + "  " + value;
+    case Event::Unsold: return where() + tr("流拍", " went unsold");
+    case Event::Proposed: return who + tr("向", " offered a deal to ") + name(i) + tr("提出交易", "");
+    case Event::Accepted: return who + tr("与", " traded with ") + name(i) + tr("成交", "");
+    case Event::Declined: return tr("交易未达成", "Deal declined");
+    case Event::BoughtItem:
+        return who + tr("购入", " bought ") + std::string(products[i].name(g.english)) + "  " + value;
+    case Event::Guided: return who + tr("指定步数 ", " chose ") + number(e.amount);
+    case Event::Placed: return who + tr("在", " blocked ") + where() + tr("放置路障", "");
+    case Event::Stopped: return who + tr("被路障拦下", " hit a barricade");
+    case Event::Discounted: return who + tr("支付半租 ", " paid half rent ") + value;
+    case Event::Closed: return where() + tr("暂停营业", " closed for a visit");
+    case Event::Takeover: return who + tr("收购", " acquired ") + where() + "  " + value;
+    case Event::Zoned:
+        return where() + tr("改建为", " is now ") + std::string(developments[size_t(e.amount)].name(g.english));
+    case Event::Income: return who + tr("获得经营收入 ", " earned ") + value;
+    case Event::News: return std::string(headlines[i](g.english));
+    case Event::Perk: return who + tr("获得特性奖励 ", " collects ") + value;
     case Event::Stayed: return who + tr("停在", " stayed in ") + where();
     case Event::Limit: return name(i) + tr("赢得限时赛 ", " wins the sprint ") + value;
     case Event::Out: return who + tr("宣告破产", " went bankrupt");

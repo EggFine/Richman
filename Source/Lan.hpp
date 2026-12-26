@@ -4,12 +4,32 @@
 #include <string>
 
 namespace rich {
-enum class Move { Roll, Buy, Pass, Flip, Unlock, LeaveLotto, Concede, Trade, Mortgage, Sell, Ticket };
+enum class Move {
+    Roll,
+    Buy,
+    Pass,
+    Flip,
+    Unlock,
+    LeaveLotto,
+    Concede,
+    Trade,
+    Mortgage,
+    Sell,
+    Ticket,
+    Bid,
+    Propose,
+    Answer,
+    Defend,
+    Shop,
+    UseItem,
+    Develop
+};
 struct Order {
     Move type{};
     int index{};
     Money quantity{};
     Ticket numbers{};
+    uint64_t decision{};
 };
 bool applyOrder(Game&, int seat, Order);
 inline constexpr unsigned short gamePort = 28463;
@@ -20,10 +40,16 @@ class Lan {
     enum class Error { None, Invalid, Busy, Failed, Lost, Full };
     Lan();
     ~Lan();
-    bool host(int map, int capacity, bool race, unsigned short port = gamePort);
-    bool join(const std::string& ip, unsigned short port = gamePort);
+    bool host(int map, int capacity, bool race, unsigned short port = gamePort, bool advanced = false,
+              bool skills = false, std::string pin = {});
+    bool join(const std::string& ip, unsigned short port = gamePort, bool watch = false, std::string pin = {});
+    bool watching() const;
+    bool reconnect();
+    bool canReturn() const;
+    int viewers() const;
     bool start(Game&, std::uint32_t seed);
     void leave();
+    void layout(const std::vector<int>&);
     bool poll(Game&); // True for an accepted command, a new snapshot or a change in player control.
     bool sendOrder(Game&, Order);
     void publish(const Game&);

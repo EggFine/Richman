@@ -70,7 +70,24 @@ void Sound::play(Cue id, float gain, float pitch, float delay) {
 
 std::optional<Cue> Sound::eventSound(Event e, int map, Money value) {
     switch (e) {
+    case Event::BidWon:
+    case Event::Zoned:
+    case Event::Takeover:
     case Event::Buy: return Cue::Build;
+    case Event::AuctionOpened:
+    case Event::Proposed: return Cue::Open;
+    case Event::Accepted:
+    case Event::BoughtItem: return Cue::Trade;
+    case Event::Declined:
+    case Event::Unsold: return Cue::Back;
+    case Event::Income:
+    case Event::Perk: return Cue::Coin;
+    case Event::Guided:
+    case Event::Placed:
+    case Event::News: return Cue::Magic;
+    case Event::Stopped:
+    case Event::Closed: return Cue::Land;
+    case Event::Discounted: return Cue::Shield;
     case Event::Upgrade:
     case Event::Renovate: return Cue::Upgrade;
     case Event::Pass:

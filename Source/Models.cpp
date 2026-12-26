@@ -313,7 +313,7 @@ be::Mesh alarm() {
     return std::move(s.mesh);
 }
 
-be::Mesh estate(int level) {
+be::Mesh estate(int level, bool night = false) {
     Sculpt s;
     const unsigned roof[] = {0xf95a35, 0x0da997, 0x287dee, 0x5064e2, 0x3e58a4, 0x273a62};
     const unsigned trim = roof[level];
@@ -330,11 +330,13 @@ be::Mesh estate(int level) {
             s.block({k * w * .596f, y + h * (door ? .373f : .51f), .455f},
                     {w * .177f, h * (door ? .36f : .251f), .032f}, door ? 0x815046 : 0x2b537d, .015f);
             if (!door)
-                s.block({k * w * .596f, y + h * .56f, .485f}, {w * .123f, h * .149f, .01f}, 0x6acded, .01f);
+                s.block({k * w * .596f, y + h * .56f, .485f}, {w * .123f, h * .149f, .01f},
+                        night ? 0xffec61 : 0x6acded, .01f);
         }
         for (int k : {-1, 1})
             for (int a : {-1, 1})
-                s.block({k * w, y + h * .53f, a * .21f}, {.025f, h * .25f, .122f}, 0x2179ad, .013f);
+                s.block({k * w, y + h * .53f, a * .21f}, {.025f, h * .25f, .122f}, night ? 0xffd45e : 0x2179ad,
+                        .013f);
         s.block({0, y + h, 0}, {w + .045f, .034f, .49f}, trim);
     }
     const float top = -.68f + h * floors;
@@ -365,6 +367,7 @@ void paint(be::Renderer2D& r, const std::string& name, const be::Mesh& mesh, con
            int size, float gloss = .28f) {
     const be::Model3D model{&mesh, transform};
     be::Layer3D view{std::span(&model, 1)};
+    view.preferGpu = true;
     view.eye = {0, 0, 9};
     view.viewProjection = glm::orthoRH_ZO(-extent, extent, -extent, extent, .1f, 20.f) *
                           glm::lookAtRH(view.eye, vec3(0), vec3(0, 1, 0));
@@ -396,8 +399,10 @@ void Models::load(be::Renderer2D& r) {
             for (int j : {-1, 1}) card.star({i * .76f, j * .677f, .118f}, .118f, 0xfff9ab);
         cards[k] = std::move(card.mesh);
     }
-    for (int i = 0; i < maxPlayers; ++i)
-        paint(r, "pawn" + std::to_string(i), pawn(i), rx(.135f) * ry(i % 2 ? -.2f : .2f), 1.22f, 224, .19f);
+    for (int i = 0; i < maxPlayers; ++i) {
+        figures[i] = pawn(i);
+        paint(r, "pawn" + std::to_string(i), figures[i], rx(.135f) * ry(i % 2 ? -.2f : .2f), 1.22f, 224, .19f);
+    }
     for (int i = 0; i < 6; ++i) {
         houses[i] = estate(i);
         paint(r, "estate" + std::to_string(i), houses[i], rx(.36f) * ry(-.52f), i < 4 ? 1.29f : 1.68f, 196);
@@ -416,10 +421,13 @@ void Models::load(be::Renderer2D& r) {
     cloud.ball({0, -.175f, .04f}, {.815f, .148f, .33f}, milk);
     paint(r, "cloud", cloud.mesh, mat4(1), 1.f, 139, .12f);
     paint(r, "islet", island(), rx(.21f), 1.76f, 354);
-    paint(r, "boat", schooner(), rx(.14f) * ry(-.29f), 1.18f, 147);
-    paint(r, "train", bulletTrain(), rx(.24f) * ry(-.28f), 1.36f, 184);
+    boat = schooner();
+    train = bulletTrain();
+    motor = car();
+    paint(r, "boat", boat, rx(.14f) * ry(-.29f), 1.18f, 147);
+    paint(r, "train", train, rx(.24f) * ry(-.28f), 1.36f, 184);
     paint(r, "orb", orb(), rx(.12f), 1.f, 190);
-    paint(r, "car", car(), rx(.37f) * ry(-.51f), 1.14f, 160);
+    paint(r, "car", motor, rx(.37f) * ry(-.51f), 1.14f, 160);
     paint(r, "alarm", alarm(), rx(.29f), .96f, 164);
     paint(r, "brand", die, rz(.23f) * rx(-.32f) * ry(.32f) * glm::transpose(side(4)), 1.67f, 160);
 }
@@ -450,6 +458,7 @@ void Models::card(be::Renderer2D& r, bool fate, float t, float offset) {
     const auto transform = rz(-.17f * (1 - ease)) * rx(-.15f * std::sin(pi * t)) * ry(pi * ease);
     const be::Model3D instance{&cards[fate ? 1 : 0], transform};
     be::Layer3D layer{std::span(&instance, 1)};
+    layer.preferGpu = true;
     layer.eye = {0, 0, 5};
     layer.viewProjection =
         glm::perspectiveRH_ZO(.56f, 1.f, .1f, 10.f) * glm::lookAtRH(layer.eye, vec3(0), vec3(0, 1, 0));
@@ -491,5 +500,176 @@ void Models::roll(be::Renderer2D& r, Dice face, float phase, float time) {
     }
     shown = face;
     rolling = spin;
+}
+
+std::array<be::Point2D, 40> Models::city(be::Renderer2D& r, const Game& g, be::Rect2D scene, float angle,
+                                         float scale, float clock, bool dusk) {
+    // Build a raised, landscaped island once. The ring and its occupants are instances.
+    if (islandBase.vertices.empty()) {
+        Sculpt s;
+        s.block({0, -.72f, 0}, {8.56f, .49f, 8.56f}, 0x1d5474, .43f);
+        s.block({0, -.34f, 0}, {8.47f, .26f, 8.47f}, 0xf7c076, .24f);
+        s.block({0, -.12f, 0}, {8.41f, .11f, 8.41f}, 0x65c992, .11f);
+        s.block({0, 0, 0}, {6.4f, .02f, 6.4f}, 0x51627a);
+        s.block({0, .04f, 0}, {5.43f, .075f, 5.43f}, 0xffeac4);
+        s.block({0, .1f, 0}, {5.27f, .06f, 5.27f}, 0x6dd598);
+        s.block({0, .16f, 0}, {5.22f, .05f, 1.25f}, 0x2fc5e8);
+        for (int i = -5; i <= 5; ++i) {
+            for (float sign : {-1.f, 1.f}) {
+                s.block({i, .032f, 5.93f * sign}, {.28f, .01f, .035f}, cream);
+                s.block({5.93f * sign, .032f, i}, {.035f, .01f, .28f}, cream);
+                s.block({i, .222f, sign * (.55f + .2f * std::sin(i * 2.f))}, {.22f, .01f, .045f}, 0xb0f6fa);
+            }
+        }
+        for (float x : {-3.45f, 3.45f}) {
+            for (float z : {-.89f, .89f}) s.block({x, .44f, z}, {.56f, .31f, .145f}, 0x902a20);
+            s.block({x, .78f, 0}, {.62f, .095f, 1.73f}, 0xe5482c);
+            for (float sign : {-1.f, 1.f}) s.block({x + sign * .55f, 1, 0}, {.055f, .13f, 1.73f}, gold);
+        }
+        for (int k = 0; k < 20; ++k) {
+            const float x = k % 5 * 2.1f - 4.24f, z = (k / 10 ? 1.f : -1.f) * (k % 10 < 5 ? 1.89f : 4.57f);
+            const float h = .39f + .12f * (k % 3);
+            s.drum({x, .37f, z}, .075f, .42f, 0x88513a, mat3(1), 8);
+            s.ball({x, h + .38f, z}, {.38f, h, .38f}, k % 3 ? 0x1c925d : 0xffb84e, 0, 9);
+        }
+        s.block({0, -.22f, 8.94f}, {8.25f, .16f, .47f}, 0x354769);
+        for (float offset : {-.22f, .22f}) s.block({0, -.034f, 8.94f + offset}, {8.22f, .035f, .041f}, cream);
+        for (int i = -15; i <= 15; ++i) s.block({.53f * i, -.064f, 8.94f}, {.068f, .042f, .356f}, 0x826558);
+        islandBase = std::move(s.mesh);
+        // Rooftop signs give each business a distinct silhouette.
+        for (int i = 0; i < 6; ++i) litHouses[i] = estate(i, true);
+        Sculpt neon;
+        neon.drum({0, .35f, 0}, .027f, .65f, 0x25566d, mat3(1), 8);
+        neon.ball({0, .74f, 0}, vec3(.11f), 0xffed93, 0, 9);
+        lamp = std::move(neon.mesh);
+        Sculpt awning;
+        for (int j = -3; j <= 3; ++j)
+            awning.block({j * .176f, .08f, .595f}, {.09f, .09f, .184f}, j % 2 ? 0xf64f3b : cream, .035f,
+                         mat3(rx(.23f)));
+        canopy = std::move(awning.mesh);
+        Sculpt hotel;
+        hotel.block({0, 0, 0}, {.48f, .34f, .068f}, 0xd63357);
+        for (float sign : {-1.f, 1.f}) hotel.block({sign * .15f, 0, .08f}, {.043f, .22f, .038f}, milk);
+        hotel.block({0, 0, .08f}, {.16f, .04f, .038f}, milk);
+        tower = std::move(hotel.mesh);
+        Sculpt bankFront;
+        for (int j = -2; j <= 2; ++j) bankFront.drum({j * .234f, 0, .601f}, .053f, .55f, cream, mat3(1), 9);
+        bankFront.block({0, .32f, .608f}, {.634f, .077f, .19f}, gold);
+        facade = std::move(bankFront.mesh);
+        Sculpt factory;
+        for (float x : {-.25f, .25f}) {
+            factory.drum({x, .27f, 0}, .122f, .7f, 0xe54e25, mat3(1), 12);
+            factory.drum({x, .45f, 0}, .126f, .124f, milk, mat3(1), 12);
+        }
+        chimney = std::move(factory.mesh);
+        Sculpt plaza;
+        plaza.drum({0, 0, 0}, .047f, 1.04f, 0xffaf18);
+        plaza.star({0, .6f, .06f}, .455f, gold);
+        beacon = std::move(plaza.mesh);
+        Sculpt slab;
+        slab.block({0, .045f, 0}, {1, .09f, .85f}, milk, .08f);
+        lot = std::move(slab.mesh);
+        Sculpt sign;
+        sign.drum({0, 0, 0}, .52f, .14f, milk, mat3(1), 16);
+        marker = std::move(sign.mesh);
+    }
+    const float extent = 8.7f / scale, w = extent * scene.w / scene.h;
+    const vec3 eye{23 * std::sin(angle), 20, 23 * std::cos(angle)};
+    const mat4 vp =
+        glm::orthoRH_ZO(-w, w, -extent, extent, .1f, 62.f) * glm::lookAtRH(eye, vec3(0), vec3(0, 1, 0));
+    std::array<be::Point2D, 40> projections{};
+    const float side = float(g.size() / 4);
+    const auto at = [&](int i, float radius) {
+        const int edge = i / (g.size() / 4);
+        const float u = 1 - 2 * (i % (g.size() / 4)) / side;
+        return ry(-edge * pi / 2) * glm::vec4(u * radius, 0, radius, 1);
+    };
+    for (int i = 0; i < g.size(); ++i) {
+        const auto p = vp * (at(i, 7.32f) + glm::vec4(0, .48f, 0, 0));
+        projections[i] = {scene.x + scene.w * (.5f + p.x * .5f), scene.y + scene.h * (.5f - p.y * .5f)};
+    }
+    if (cityClock < 0 || clock - cityClock >= (cityGpu ? .04f : .17f) || cityAngle != angle ||
+        cityScale != scale || night != dusk || g.serial != lastSerial) {
+        std::vector<be::Model3D> instances;
+        auto place = [&](const be::Mesh& mesh, vec3 pos, float size, float heading = 0, vec3 tint = vec3(1)) {
+            instances.push_back(
+                {&mesh, glm::scale(glm::translate(mat4(1), pos) * ry(heading), vec3(size)), tint});
+        };
+        place(islandBase, {}, 1);
+        const auto& skyline = dusk ? litHouses : houses;
+        for (int i = 0; i < 16; ++i) {
+            const auto p = mat3(ry(-pi * (i / 4) / 2)) * vec3((i % 4 - 1.5f) * 3.45f, 0, 5.4f);
+            place(lamp, p, 1, 0, dusk ? vec3(3, 2.2f, 1) : vec3(1));
+        }
+        for (int i = 0; i < g.size(); ++i) {
+            auto& deed = g.deeds[i];
+            const auto pos = vec3(at(i, 7.32f));
+            const float orientation = -(i / (g.size() / 4)) * pi * .5f;
+            const auto tint =
+                deed.owner < 0 ? pigment(g.city(i) ? 0xffedcb : 0x75dcee) : pigment(colors[deed.owner]);
+            const float pad = 7.02f / side;
+            place(lot, pos, pad, orientation, tint);
+            if (g.city(i)) {
+                const float height = (deed.owner < 0 ? .37f : .66f) * pad;
+                const auto center = pos + vec3(0, .14f + height, 0);
+                const bool active = !deed.mortgaged && !deed.closed;
+                place(active ? skyline[deed.level] : houses[deed.level], center, height, orientation,
+                      active ? vec3(1) : vec3(.45f));
+                const auto roof = center + vec3(0,
+                                                height * (deed.level == 0   ? .54f
+                                                          : deed.level == 1 ? 1.15f
+                                                                            : 1.49f),
+                                                0);
+                switch (deed.use) {
+                case Use::Home: break;
+                case Use::Shop: place(canopy, center, height, orientation); break;
+                case Use::Hotel: place(tower, roof, height, orientation); break;
+                case Use::Bank: place(facade, center - vec3(0, height * .34f, 0), height, orientation); break;
+                case Use::Factory: place(chimney, roof, height, orientation); break;
+                case Use::Landmark: place(beacon, roof, height, clock * .91f); break;
+                }
+            } else
+                place(marker, pos + vec3(0, .21f, 0), pad, 0, pigment(i ? 0xffb13e : 0x09b588));
+        }
+        for (int i = 0; i < g.count(); ++i) {
+            const auto& person = g.players[i];
+            if (person.out) continue;
+            int rank = 0, total = 0;
+            for (int j = 0; j < g.count(); ++j)
+                if (!g.players[j].out && g.players[j].space == person.space) {
+                    rank += j < i;
+                    ++total;
+                }
+            const float offset = (rank - .5f * (total - 1)) * .62f;
+            const auto pos = vec3(at(person.space, 5.92f)) +
+                             mat3(ry(-(person.space / (g.size() / 4)) * pi * .5f)) * vec3(offset, .61f, 0);
+            place(figures[i], pos + vec3(0, i == g.turn ? .16f + .11f * std::sin(clock * 4) : 0, 0),
+                  i == g.turn ? .69f : .51f, angle);
+        }
+        for (int i = -2; i <= 2; ++i)
+            for (int sign : {-1, 1}) {
+                const int level = (i + sign + 4 + g.map) % 6;
+                place(skyline[level], {i * 1.72f, .87f, sign * 3.2f}, .72f, sign > 0 ? 0 : pi);
+            }
+        place(train, {std::fmod(clock * 1.6f, 18.f) - 9.f, .44f, 8.96f}, .88f);
+        place(motor, {5.94f, .32f, 5.21f - std::fmod(clock * 1.8f, 10.42f)}, .55f, pi * .5f);
+        place(boat, {2.36f * std::sin(.64f * clock), .48f, .08f}, .67f, .22f);
+        be::Layer3D layer{instances};
+        layer.preferGpu = true;
+        layer.eye = eye;
+        layer.viewProjection = vp;
+        layer.ambient = dusk ? vec3(.16f, .24f, .49f) : vec3(.53f, .57f, .62f);
+        layer.light = dusk ? vec3(.56f, .45f, .55f) : vec3(.85f, .77f, .68f);
+        layer.gloss = .13f;
+        r.render3D("city-view", {1254, 616}, layer);
+        cityGpu = r.lastLayerOnGpu();
+        cityClock = clock;
+        cityAngle = angle;
+        cityScale = scale;
+        night = dusk;
+        lastSerial = g.serial;
+    }
+    r.image("city-view", scene);
+    return projections;
 }
 } // namespace rich

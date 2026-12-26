@@ -30,12 +30,19 @@ Table::Table(be::Renderer2D& renderer, Game game, fs::path saveFile, Sound* play
     seats = g.count();
     sprint = g.race;
     models.load(r);
+    if (g.phase == Phase::Auction) bidAmount = g.reserve();
+    restartClock();
+    remember();
     r.loadImage("pieces", root / "Pieces.png");
 }
 
 Page Table::page() const {
     if (overlay != Page::Board) return overlay;
     if (atTitle) return Page::Menu;
+    if (replaying()) return Page::Board;
+    if (g.phase == Phase::Auction) return Page::Auction;
+    if (g.phase == Phase::Deal) return Page::Negotiation;
+    if (g.phase == Phase::Defense && mine()) return Page::Defense;
     if (spectatorCard && !mine() && g.phase == Phase::Card) return Page::Board;
     if (!mine() && g.phase != Phase::Over && g.phase != Phase::Card) return Page::Board;
     switch (g.phase) {
@@ -63,13 +70,14 @@ void Table::show(Page next) {
         painted = next;
     }
     overlay = next;
-    buttons.clear();
+    buttons.reset();
 }
 
 void Table::checkpoint() {
-    if (file.empty() || lan.status() != Lan::Status::Offline || (atTitle && !resumable)) return;
+    if (replaying() || file.empty() || lan.status() != Lan::Status::Offline || (atTitle && !resumable)) return;
     try {
         be::writeFileReplacing(file, g.save());
+        saveReplay();
         saveFailed = false;
     } catch (const std::exception&) {
         saveFailed = true;
@@ -141,10 +149,11 @@ void Table::uiSound(Action action) {
 
 void Table::changed(const Game& before) {
     const auto previous = before.phase;
-    if (previous != g.phase || before.position() != g.position() || before.turn != g.turn ||
-        before.current().bot != g.current().bot || (before.pace != g.pace && canStep())) {
-        elapsed = 0;
-        buttons.clear();
+    if (before.decision != g.decision || previous != g.phase || before.position() != g.position() ||
+        before.turn != g.turn || before.current().bot != g.current().bot ||
+        (before.pace != g.pace && canStep())) {
+        restartClock();
+        buttons.reset();
         spectatorCard = false;
         if ((previous == Phase::Debt && before.turn == self()) || g.phase == Phase::Over ||
             (g.phase == Phase::Card && mine()))
@@ -153,10 +162,20 @@ void Table::changed(const Game& before) {
             show(Page::Board);
             picks = {};
         }
+        if (before.decision != g.decision ||
+            (g.phase != previous &&
+             (g.phase == Phase::Defense || g.phase == Phase::Auction || g.phase == Phase::Deal))) {
+            decisionTime = 0;
+            if (g.phase == Phase::Auction) bidAmount = g.reserve();
+            show(Page::Board);
+        }
+        if ((previous == Phase::Deal || previous == Phase::Auction || previous == Phase::Defense) &&
+            overlay != Page::Room)
+            show(Page::Board);
         if (before.turn != g.turn) turnTime = 0;
         if (g.position() != before.position() && before.turn == g.turn) landTime = .42f;
     }
-    if (before.day != g.day && g.untilDraw == 7 && !before.players[self()].tickets.empty()) {
+    if (!observer() && before.day != g.day && g.untilDraw == 7 && !before.players[self()].tickets.empty()) {
         const auto& sold = before.players[self()].tickets;
         issued = int(sold.size());
         prize = g.players[self()].cash - before.players[self()].cash;
@@ -178,11 +197,13 @@ void Table::changed(const Game& before) {
             burst = 1.f;
         }
     if (audio) audio->transition(before, g, self());
+    remember();
     if (g.phase != Phase::Walking) checkpoint();
 }
 
 float Table::duration() const {
     switch (g.phase) {
+    case Phase::Deal: return 1.55f;
     case Phase::Ready: return 2.15f;
     case Phase::Trading: return 2.15f;
     case Phase::Rolling: return 1.55f;
@@ -209,6 +230,7 @@ void Table::advanceTurn() {
     if (!g.automatic() || (online() && !lan.owner())) return;
     const Game before = g;
     elapsed = 0;
+    animation.skip();
     g.advance();
     changed(before);
     lan.publish(g);
@@ -228,35 +250,69 @@ void Table::tick(float seconds) {
     for (int i = 0; i < g.size(); ++i)
         hover[i] =
             std::lerp(hover[i], page() == Page::Board && hot(square(i)) ? 1.f : 0.f, 1 - std::exp(-16 * seconds));
+    if (page() == Page::City) {
+        auto smooth = [&](float& value, float goal) {
+            value = std::lerp(value, goal, 1 - std::exp(-11 * seconds));
+            if (std::abs(value - goal) < .001f) value = goal;
+        };
+        smooth(cityYaw, yawGoal);
+        smooth(zoom, zoomGoal);
+    }
+    if (replaying()) {
+        playbackTick(seconds);
+        syncSound();
+        return;
+    }
     network();
+    discovery(seconds);
     syncSound();
-    if (atTitle || (!online() && overlay != Page::Board)) return;
-    const float prev = elapsed;
-    const float rate = g.pace == Pace::Fast ? 2.7f : g.pace == Pace::Normal ? 1.5f : 1.f;
-    elapsed += seconds * rate;
-    if (g.phase == Phase::Rolling)
-        for (float impact : {.61f, .87f}) {
-            if (prev < duration() * impact && elapsed >= duration() * impact)
-                sound(Cue::Land, impact < .8f ? .82f : .55f, impact < .8f ? .91f : 1.12f);
+    if (online() && (g.phase == Phase::Auction || g.phase == Phase::Deal || g.phase == Phase::Defense)) {
+        decisionTime += seconds;
+        if (lan.owner() && decisionTime >= 45) {
+            const Game before = g;
+            g.expire();
+            changed(before);
+            lan.publish(g);
+            return;
         }
-    if (elapsed >= duration() && !(manual() && canStep())) advanceTurn();
+    }
+    if (atTitle || (!online() && overlay != Page::Board)) return;
+    const bool routine = smart && g.current().bot &&
+                         (g.phase == Phase::Walking || g.phase == Phase::Ready || g.phase == Phase::Rolling ||
+                          g.phase == Phase::Trading || g.phase == Phase::Rolled);
+    const float speed = g.pace == Pace::Fast ? 2.7f : g.pace == Pace::Normal ? 1.5f : 1.f;
+    animation.speed(routine && !manual() ? std::max(3.f, speed) : speed);
+    animation.advance(seconds);
+    elapsed = animation.time();
+    if (!animation.events.empty())
+        for (const auto& e : animation.events.drain())
+            sound(Cue::Land, e.payload.id == 1 ? .82f : .55f, e.payload.id == 1 ? .91f : 1.12f);
+    if (animation.done() && !(manual() && canStep())) advanceTurn();
 }
 
 bool Table::clickable() const {
-    return std::ranges::any_of(buttons, [&](const auto& b) { return b.box.contains(mouse); });
+    return buttons.hit(mouse.x, mouse.y).has_value();
 }
 
 void Table::click(Point at) {
     pointer(at);
-    for (auto it = buttons.rbegin(); it != buttons.rend(); ++it) {
-        if (it->box.contains(mouse)) {
-            act(it->action, it->value);
-            return;
-        }
+    dragX = page() == Page::City && Rect{73, 119, 1254, 616}.contains(at) ? at.x : -1;
+    if (replaying() && at.x >= 918 && at.x <= 1363 && at.y >= 752 && at.y <= 794) {
+        scrub(at);
+        return;
     }
+    if (auto b = buttons.hit(at.x, at.y)) act(b->action, b->value);
 }
 
 void Table::scroll(int direction) {
+    if (replaying()) {
+        replayAction(MoveTape, -direction);
+        return;
+    }
+    if (page() == Page::City) {
+        marketAction(CityZoom, -direction);
+        return;
+    }
     const auto here = page();
     int count = 0, rows = 1;
     if (here == Page::Assets) {
@@ -272,15 +328,25 @@ void Table::scroll(int direction) {
         rows = 3;
     }
     offset = std::clamp(offset + direction * rows, 0, std::max(0, (count - 1) / rows * rows));
-    buttons.clear();
+    buttons.reset();
 }
 
 void Table::act(Action action, int value) {
+    if (action >= Store) {
+        buttons.reset();
+        sound(Cue::Tap, .7f);
+        if (action >= MoveTape && action <= ReplayExit)
+            replayAction(action, value);
+        else
+            marketAction(action, value);
+        return;
+    }
+    if (replaying()) return;
     const auto before = g;
     auto command = [&](Order o) { return lan.sendOrder(g, o); };
     const auto here = page();
     bool dirty = false;
-    buttons.clear();
+    buttons.reset();
     uiSound(action);
     switch (action) {
     case Quit: show(Page::Quit); return;
@@ -333,6 +399,11 @@ void Table::act(Action action, int value) {
             spectatorCard = true;
             return;
         }
+        if (here == Page::Editor) {
+            storeMap();
+            show(Page::Room);
+            break;
+        }
         if (here == Page::Room) {
             if (!online()) lan.leave();
             show(Page::Board);
@@ -376,6 +447,13 @@ void Table::act(Action action, int value) {
             if (online()) {
                 leaveRoom();
                 return;
+            }
+            if (here == Page::Winner) {
+                route = g.map;
+                blueprint = g.layout;
+                seats = g.count();
+                sprint = g.race;
+                mode = g.skills ? 2 : g.advanced ? 1 : 0;
             }
             newGame();
             return;
@@ -465,7 +543,7 @@ void Table::act(Action action, int value) {
 }
 
 void Table::primary() {
-    if (page() == Page::Board && canStep())
+    if ((page() == Page::Board || page() == Page::Negotiation) && canStep())
         act(Proceed);
     else if (page() == Page::Result)
         act(Close);
@@ -481,6 +559,13 @@ void Table::primary() {
 }
 
 void Table::key(SDL_Keycode k) {
+    if (replaying()) {
+        if (k == SDLK_ESCAPE) replayAction(ReplayExit, 0);
+        if (k == SDLK_SPACE) replayAction(Playback, 0);
+        if (k == SDLK_RIGHT || k == SDLK_LEFT) replayAction(MoveTape, k == SDLK_RIGHT ? 1 : -1);
+        if (k == SDLK_F) replayAction(ReplayRate, 0);
+        return;
+    }
     if (page() == Page::Menu) {
         menuKey(k);
         return;
@@ -501,6 +586,14 @@ void Table::key(SDL_Keycode k) {
         act(Close);
         return;
     }
+    if (page() == Page::City && (k == SDLK_LEFT || k == SDLK_RIGHT)) {
+        act(RotateCity, k == SDLK_LEFT ? -1 : 1);
+        return;
+    }
+    if (page() == Page::Auction && k == SDLK_P && g.canBid(self()) && !observer()) {
+        act(AuctionBid, 0);
+        return;
+    }
     if (k == SDLK_ESCAPE) {
         if (page() == Page::Board)
             act(Options);
@@ -517,11 +610,19 @@ void Table::key(SDL_Keycode k) {
     else if (k == SDLK_LEFT || k == SDLK_RIGHT)
         scroll(k == SDLK_LEFT ? -1 : 1);
     else if (page() == Page::Board) {
+        if (k == SDLK_V && !online()) act(Replay);
+        if (k == SDLK_C) act(CityView);
+        if (k == SDLK_I) act(SmartView);
+        if (g.advanced && k == SDLK_B) act(Store);
+        if (g.advanced && k == SDLK_T && mine() && g.phase == Phase::Ready) act(Barter);
+        if (g.advanced && k == SDLK_D) act(Develop);
         if (k == SDLK_TAB) act(Rank);
         if (k == SDLK_H) act(History);
         if (k == SDLK_N) act(Rooms);
         if (k == SDLK_R && !online()) {
             route = g.map;
+            blueprint = g.layout;
+            mode = g.skills ? 2 : g.advanced ? 1 : 0;
             seats = g.count();
             sprint = g.race;
             act(Reset);
@@ -602,7 +703,7 @@ bool Table::hot(Rect b) const {
 }
 void Table::hit(Rect b, Action action, int value) {
     b.y += slide;
-    buttons.push_back({b, action, value});
+    buttons.add(b.x, b.y, b.w, b.h, {action, value});
 }
 
 void Table::button(Rect b, std::string_view label, Action action, Color fill, bool enabled, int value, int size) {

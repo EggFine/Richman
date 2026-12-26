@@ -14,6 +14,14 @@ void Table::dialog() {
         button({442, 472, 240, 59}, tr("返回", "Back"), Close, ice);
         button({714, 472, 240, 59}, tr("退出", "Quit"), Confirm, red);
         break;
+    case Page::Shop:
+    case Page::Auction:
+    case Page::Negotiation:
+    case Page::Business:
+    case Page::Defense: marketView(); break;
+    case Page::Bulletin: bulletin(); break;
+    case Page::City: cityView(); break;
+    case Page::Editor: editorView(); break;
     case Page::Room: roomView(); break;
     case Page::Stocks: stocksView(); break;
     case Page::Assets: assetsView(); break;
@@ -76,7 +84,8 @@ void Table::ranking() {
                      : rgb(0xeaf2fa));
         text(number(j + 1), 211, y, 19);
         face(id, 249, y, 56);
-        text(name(id), 282, y, 18, team[id], 0, 98);
+        text(name(id), 282, g.skills ? y - 10 : y, 18, team[id], 0, 98);
+        if (g.skills) text(perks[id](g.english), 282, y + 13, 14, grey, 0, 117);
         const Money total = g.netWorth(id), held = g.investments(id);
         const Money values[]{p.cash, held, total - held - p.cash, total};
         for (int k = 0; k < 4; ++k)
@@ -227,7 +236,7 @@ void Table::lotteryView() {
     text(number(g.untilDraw) + tr(" 天后开奖", " days to draw"), 1047, 202, 22, ink, 1);
     const auto last = g.lastDraw == Ticket{} ? tr("暂无", "Pending") : ticketText(g.lastDraw);
     text(tr("上期  ", "Last draw  ") + last, 1047, 244, 18, grey, 1);
-    text(tr("任选三个不同的号码，每注 $300", "Pick three different numbers. $300 per ticket."), 700, 313, 22);
+    text(tr("任选三个不同号码，每注 ", "Pick three numbers for ") + cash(g.ticketPrice()), 700, 313, 22);
     for (int i = 0; i < 10; ++i) {
         const int n = i + 1;
         const float x = 376.f + 72 * i;
@@ -240,8 +249,8 @@ void Table::lotteryView() {
         text(number(n), x, 373, 24, enabled ? ink : grey);
     }
     button({367, 438, 200, 57}, tr("机选", "Quick pick"), Pick, ice);
-    button({587, 438, 445, 57}, tr("购买一注  $300", "Buy ticket  $300"), Purchase, gold,
-           validTicket(picks) && p.cash >= ticketCost && p.tickets.size() < ticketLimit);
+    button({587, 438, 445, 57}, tr("购买一注  ", "Buy ticket  ") + cash(g.ticketPrice()), Purchase, gold,
+           validTicket(picks) && p.cash >= g.ticketPrice() && p.tickets.size() < ticketLimit);
     text(tr("中一个返 $300，两个得 $1,500，三个赢得奖池",
             "Win $300 for one match, $1,500 for two, or the jackpot for three."),
          700, 536, 18, grey, .5f, 730);
@@ -332,8 +341,9 @@ void Table::eventView() {
     frame({385, 130, 630, 629}, 32, paper, 10);
     icon(Crown, 700, 208, 104, -9);
     face(g.champion, 700, 341, 210);
-    text(g.champion == self() ? tr("你赢了！", "You won!") : name(g.champion) + tr("获胜！", " wins!"), 700, 501,
-         44);
+    text(!observer() && g.champion == self() ? tr("你赢了！", "You won!")
+                                             : name(g.champion) + tr("获胜！", " wins!"),
+         700, 501, 44);
     text(tr("第 ", "Day ") + number(g.day) + tr(" 天      总资产 ", "      Net worth ") +
              cash(g.netWorth(g.champion)),
          700, 566, 22, grey);
@@ -353,6 +363,12 @@ void Table::detailsView() {
     if (t.kind == Kind::City) {
         const auto owner = d.owner == -1 ? tr("待售", "For sale") : name(d.owner) + "    Lv." + number(d.level);
         text(owner, 800, 335, 29, d.owner == -1 ? ink : team[d.owner], .5f, 315);
+        if (g.advanced && d.owner >= 0)
+            text(std::string(developments[int(d.use)].name(g.english)) +
+                     (d.closed                        ? tr("   停业", "   Closed")
+                      : g.district(selected, d.owner) ? tr("   街区加成", "   District bonus")
+                                                      : ""),
+                 800, 371, 17, green, .5f, 314);
         models.building(r, d.level, {518, 420 + slide}, 212, -.6f + time * .51f);
         const std::string labels[]{tr("地价", "Land price"), tr("租金", "Rent"), tr("升级后租金", "Next rent")};
         const std::string values[]{cash(t.price),
@@ -391,8 +407,8 @@ void Table::optionsView() {
         panel({262, 98, 876, 700}, tr("玩法说明", "How to play"), Book);
         const Label rules[]{
             {"掷两枚骰子前进，经过起点获得 $2,000。", "Roll two dice to move. Passing Start pays $2,000."},
-            {"买地收租，再次停在自己的地块可花原价升级，最高五级。",
-             "Buy cities. Land on yours to upgrade for the original price, up to level 5."},
+            {"买地收租，再次停在自己的地块可以升级，最高五级。",
+             "Buy cities. Land on yours to upgrade, up to level 5."},
             {"每升一级租金翻三倍。地图上显示地价，成交后显示租金。",
              "Rent triples per level. Owned tiles show rent instead of price."},
             {"点地块查看详情。抵押得 50% 地价，赎回花 60%。",
@@ -403,12 +419,16 @@ void Table::optionsView() {
              "Weekly draws, daily prices. Sell assets to cover negative cash."},
             {"经典赛剩一人获胜。限时赛第 30 天结束比较总资产。",
              "Last survivor wins. Sprint ranks net worth after day 30."},
+            {"经营模式放弃购买时全员密封竞价。点新闻查看行情。",
+             "Business mode opens sealed bidding on pass. Click news to view market effects."},
+            {"B 道具    T 交易    D 经营    C 城市    I 简看 AI    V 单机回放",
+             "B Items    T Deal    D Develop    C City    I Brief AI    V Replay"},
             {"空格 掷骰、确认或继续    F 切换节奏    P 放弃    K 出狱    F11 全屏",
              "Space Roll / continue    F Pace    P Pass    K Jail pass    F11 Full screen"},
             {"N 联机    Tab 排行    S 股票    A 资产    L 彩票    H 记录    G 语言",
              "N LAN    Tab Standings    S Stocks    A Assets    L Lotto    H History    G Language"}};
         for (int i = 0; i < int(std::size(rules)); ++i) {
-            const float y = 229.f + i * 50;
+            const float y = 211.f + i * 44;
             icon(Dot, 308, y, 10, 0, i < 7 ? blue : green);
             text(rules[i](g.english), 331, y, 20, ink, 0, 763);
         }
@@ -437,6 +457,8 @@ void Table::optionsView() {
         };
         levelRow(312, musicLevel, MusicLevel, tr("背景音乐", "Music"), blue);
         levelRow(373, effectLevel, EffectLevel, tr("操作与事件", "Effects"), green);
+        button({772, 505, 148, 55}, smart ? tr("AI 简看", "Brief AI") : tr("AI 全程", "Full AI"), SmartView,
+               smart ? gold : ice, !online() || lan.owner(), 0, 18);
         text(tr("回合速度", "Turn speed"), 417, 433, 21, ink, 0);
         button({640, 410, 343, 45}, paceLabel(), Speed, ice, !online() || lan.owner());
         const Label hints[]{{"放慢掷骰和移动，留出时间查看每步结果", "Longer rolls, moves and result pauses"},
@@ -446,7 +468,7 @@ void Table::optionsView() {
         text(online() && !lan.owner() ? tr("由房主控制回合节奏", "The host controls the pace")
                                       : std::string(hints[int(g.pace)](g.english)),
              700, 479, 17, grey, .5f, 560);
-        button({479, 505, 441, 55}, tr("玩法与快捷键", "Rules and shortcuts"), Help, white);
+        button({479, 505, 277, 55}, tr("玩法与快捷键", "Rules and shortcuts"), Help, white);
         if (!atTitle)
             button({479, 579, 441, 55}, online() ? tr("联机房间", "LAN room") : tr("返回主菜单", "Main menu"),
                    online() ? Rooms : Home, rgb(0xffd4a5));

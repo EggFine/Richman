@@ -11,7 +11,8 @@ void Table::actorBadge() {
     frame({x, 151, 262, 58}, 24, paper, 4, tint);
     face(g.turn, x + 33, 176, 72);
     text(mine() ? tr("玩家 ", "Player ") + number(g.turn + 1) : name(g.turn), x + 69, 178, 21, tint, 0, 100);
-    const auto label = mine()            ? tr("你的回合", "Your turn")
+    const auto label = observer()        ? tr("观战", "Watch")
+                       : mine()          ? tr("你的回合", "Your turn")
                        : g.current().bot ? ("AI " + number(g.turn + 1))
                                          : tr("行动中", "Playing");
     box({x + 171, 163, 80, 32}, 13, tint);
@@ -29,13 +30,16 @@ void Table::turnPanel() {
     const bool pause = manual() && canStep();
     const bool offer = phase == Phase::Offer;
     const float t = std::clamp(elapsed / duration(), 0.f, 1.f);
-    const Color tint = team[g.turn];
+    const bool sold = phase == Phase::Ending && g.log.back().type == Event::BidWon;
+    const int focus = sold ? g.log.back().player : g.turn;
+    const Color tint = team[focus];
     if (!offer) {
         std::string heading = name(g.turn), message;
         const int target = (g.position() + g.steps) % g.size();
         if (phase == Phase::Ready) {
             message = tr("轮到", "Up next  ") + name(g.turn) + tr("了", "");
             heading = tr("当前停在", "Currently at ") + tileName(g.position());
+            if (g.skills) heading += "     " + std::string(perks[g.turn](g.english));
             if (g.current().rest) heading = tr("本回合停车休息", "Resting this turn");
             if (g.current().prison) heading = tr("服刑剩余 ", "Jail turns left  ") + number(g.current().prison);
         } else if (phase == Phase::Trading) {
@@ -58,19 +62,27 @@ void Table::turnPanel() {
             heading += tr("抵达", " arrived at ") + tileName(g.position());
             const auto& d = g.deeds[g.position()];
             if (g.city(g.position())) {
-                message = d.owner < 0           ? tr("地价  ", "Land price  ") + cash(g.tiles[g.position()].price)
-                          : d.owner == g.turn   ? tr("自有房产", "Own property")
-                          : d.mortgaged         ? tr("抵押免租", "No rent due")
-                          : g.current().shields ? tr("免租保险生效", "Rent shield active")
-                                                : tr("应付租金  ", "Rent due  ") + cash(g.rent(g.position()));
+                message =
+                    d.owner < 0         ? tr("地价  ", "Land price  ") + cash(g.tiles[g.position()].price)
+                    : d.owner == g.turn ? tr("自有房产", "Own property")
+                    : d.mortgaged       ? tr("抵押免租", "No rent due")
+                    : d.closed          ? tr("停业中，本次免租", "Closed, no rent due")
+                    : g.advanced && !g.current().bot && (g.current().shields || g.current().stock(Item::Discount))
+                        ? tr("可选择租金减免", "Rent protection available")
+                    : g.current().shields ? tr("免租保险生效", "Rent shield active")
+                                          : tr("应付租金  ", "Rent due  ") + cash(g.due());
             } else
                 message = tileName(g.position());
-        } else if (phase == Phase::Debt)
+        } else if (phase == Phase::Defense)
+            message = tr("正在选择租金减免", "Choosing rent protection");
+        else if (phase == Phase::Auction || phase == Phase::Deal)
+            message = caption(g.log.back());
+        else if (phase == Phase::Debt)
             message = tr("正在偿债", "Settling debt");
         else if (phase == Phase::Lottery)
             message = tr("正在选号", "Choosing numbers");
         else if (phase == Phase::Ending) {
-            heading = tr("回合结算", "Turn result");
+            heading = sold ? tr("拍卖成交", "Auction winner") : tr("回合结算", "Turn result");
             message = caption(g.log.back());
         } else
             message = tileName(g.position());
@@ -88,17 +100,17 @@ void Table::turnPanel() {
         }
         frame({191, 587, 518, 103}, 26, paper, 5);
         if (spotlight) {
-            text(heading, 450, 612, 18, grey);
+            text(heading, 450, 612, 18, grey, .5f, 474);
             text(message, 450, 650, 28, tint, .5f, 464);
         } else {
             icon(Dot, 249, 635, 76, 0, tint);
-            face(g.turn, 249, 631, 83);
+            face(focus, 249, 631, 83);
             text(heading, 304, 613, 19, tint, 0, 381);
             text(message, 304, 653, 26, ink, 0, 381);
         }
     }
 
-    if (!g.automatic()) return;
+    if (replaying() || !g.automatic()) return;
     if (!pause) {
         const float y = offer ? 685.f : 676.f;
         const float x = phase == Phase::Ready || offer ? 278.f : 307.f;

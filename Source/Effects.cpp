@@ -153,13 +153,36 @@ void Table::effects() {
         if (u < 1) models.building(r, d.level, {x, y}, 115 - 72 * ease);
         particles(target, (t - .36f) * 1.63f, 26);
     }
-    if (flash > 0 && page() == Page::Board && g.count() == 2 && amount[0] && amount[1] &&
-        (amount[0] < 0) != (amount[1] < 0)) {
-        for (int i = 0; i < 7; ++i) {
-            const float u = std::clamp((1.2f - flash - i * .058f) * 1.55f, 0.f, 1.f);
-            if (u == 0 || u == 1) continue;
-            icon(Coin, 1058 - 368 * u * (1 - u), 269 + 172 * (amount[0] < 0 ? u : 1 - u), 27, 540 * u);
+    if (flash > 0 && page() == Page::Board) {
+        int from = -1, to = -1;
+        for (int i = 0; i < g.count(); ++i) {
+            if (amount[i] < 0 && (from < 0 || amount[i] < amount[from])) from = i;
+            if (amount[i] > 0 && (to < 0 || amount[i] > amount[to])) to = i;
         }
+        if (from >= 0 && to >= 0 && amount[from] == -amount[to]) {
+            const auto centerOf = [&](int seat) {
+                if (g.count() == 2) return Point{1058, 269.f + 172 * seat};
+                const int rows = (g.count() + 1) / 2;
+                const float pitch = std::min(94.f, 268.f / rows);
+                return Point{950.f + 222 * (seat % 2), 245 + (268 - pitch * rows) / 2 + pitch * (seat / 2 + .5f)};
+            };
+            const auto a = centerOf(from), b = centerOf(to);
+            for (int i = 0; i < 7; ++i) {
+                const float u = (1.2f - flash - i * .058f) * 1.55f;
+                if (u <= 0 || u >= 1) continue;
+                const float arc = 4 * u * (1 - u);
+                models.coin(
+                    r, {std::lerp(a.x, b.x, u) - (a.x == b.x ? 43 * arc : 0), std::lerp(a.y, b.y, u) - 44 * arc},
+                    24 + 10 * arc, 540 * u);
+            }
+        }
+    }
+    if (g.phase == Phase::Ending && g.log.back().type == Event::BidWon) {
+        const float t = std::clamp(elapsed / duration(), 0.f, 1.f);
+        const float lift = animation.value(3, 1);
+        if (lift > .01f) icon(Crown, 450, 365 - 14 * lift, 82 * lift, -12 + 9 * lift);
+        particles({355, 480}, (t - .05f) * 1.68f, 26);
+        particles({545, 480}, (t - .13f) * 1.68f, 26);
     }
     if (turnTime < .52f) {
         const float t = turnTime / .52f;

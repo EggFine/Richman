@@ -1,4 +1,4 @@
-# Richman 8.1
+# Richman 8.2
 
 [![Windows build](https://github.com/EggFine/Richman/actions/workflows/desktop.yml/badge.svg?branch=main)](https://github.com/EggFine/Richman/actions/workflows/desktop.yml)
 [简体中文](README.md)
@@ -25,11 +25,31 @@ In Classic mode the last solvent player wins. In Sprint mode the highest net wor
 
 ![Grand Tour showing the current player, roll and destination](Docs/Turn.png)
 
+## Business mode
+
+New games default to Business with seat abilities. Cycle the mode above the map cards to disable abilities or return to the original rules. Older saves retain the original rules.
+
+- Pass on an unowned city to open a sealed auction at 60% of list price. Each eligible player gets one bid. Ties favor the first bidder in turn order starting after the active seat. Only the winner pays.
+- Before rolling, press **T** to offer a trade once per turn. Exchange up to one active deed per side, a single item and a cash adjustment. Positive cash goes to the other player. Accepted trades settle together.
+- Press **B** for seven items including loaded dice, barricades, rent protection, jail passes, closures and buyouts. Press **D** to choose a home, mall, hotel, bank, factory or landmark. Owning two active deeds on the same side boosts rents by 25%.
+- Click the market headline to view conditions, updated every five days. Press **Tab** to see the abilities assigned to each seat.
+- Select **Edit board** before starting to swap cities. Special spaces remain fixed. The host shares the layout on launch.
+
+| Sealed bids | Trading | Items | Development |
+| --- | --- | --- | --- |
+| ![Auction](Docs/Auction.png) | ![Trade](Docs/Deal.png) | ![Shop](Docs/Shop.png) | ![Development](Docs/Business.png) |
+
+Press **C** to inspect your board as a 3D city. Drag or use the arrow keys to rotate, scroll to zoom, and click a plot to inspect the deed. Switch between day and night. Return to the board to take your turn.
+
+![Miniature city](Docs/City.png)
+
+Press **V** to replay your solo game or **J** at the main menu after leaving a LAN game. Press Space to pause, drag the timeline to seek, step with the arrows, change speed with F, and return with Esc. Viewing recorded states leaves your live match intact. LAN recordings contain only public snapshots.
+
 ## LAN
 
-Use the same version on a trusted local network. Press **N** and choose the map, rules and total seats, including the host. Other players enter the host's IPv4 address. The game uses TCP 28463. Wait for all players to join before starting. There is no account authentication or transport encryption.
+Use the same 8.2 build on a trusted LAN. Press **N**, pick a map and rules, choose 2 to 8 seats and optionally set a numeric PIN. Find advertised rooms on UDP 28464 or enter the host IPv4 address on TCP 28463. Traffic is unencrypted. At least two players are needed to start. The AI fills empty seats. Up to eight additional spectators can watch without taking a seat.
 
-The host handles rolls, timing and settlement. AI takes over disconnected seats. Players cannot reconnect mid-match, and closing the host ends the match. LAN play leaves each computer's solo save intact.
+The host handles rolls, timing and settlement. Sealed bids, trade responses and rent protection have a 45-second limit online. AI takes over disconnected seats. Use Rejoin in the same game process while the host and match are still active. Closing the host ends the match. LAN play leaves solo saves intact.
 
 ## Music and sound
 
@@ -46,7 +66,7 @@ The menu and each board have their own looping instrumental score. Thirty cues c
 | Language / mute / pace | G / M / F |
 | Settings or back / full screen | Esc / F11 |
 
-The default pace holds the roll and destination on screen before the piece moves. In Step mode, press Space to advance at each key moment. The host controls the pace during LAN games.
+Press **I** to speed up routine AI actions while retaining decisions and settlement pauses. The default pace holds the roll and destination on screen before the piece moves. In Step mode, press Space to advance at each key moment. The host controls the pace during LAN games.
 
 Solo saves are in `%APPDATA%\bEngine\Richman\game.sav`. Use `--guest` for a temporary session.
 
@@ -65,7 +85,7 @@ ctest --preset release
 cmake --install out/build/release --prefix out/Richman-win64
 ```
 
-CMake fetches [bEngine at `f4f76ad`](https://github.com/EggFine/bEngine/commit/f4f76ade282d810a31fb0d6a68ba34e94970d9cf). Set `-DBENGINE_ROOT=D:/path/to/bEngine` to use a local checkout. The game uses the mixed 2D and 3D canvas. Its [models](Source/Models.cpp) use CPU depth testing and do not require a Vulkan SDK.
+CMake fetches [bEngine at `d4b2275`](https://github.com/EggFine/bEngine/commit/d4b2275564039f6473f0b85911006fe24d3b42e4). Set `-DBENGINE_ROOT=D:/path/to/bEngine` to use a local checkout. The game uses the mixed 2D and 3D canvas. Its [models](Source/Models.cpp) use an optional D3D11 pass with a CPU fallback. No Vulkan SDK is required. [Playback](Source/Playback.cpp) and [LAN](Source/Lan.cpp) integrate the engine’s timeline, replay and network modules.
 
 The [desktop workflow](.github/workflows/desktop.yml) builds, tests and launches the packaged game. A version tag publishes the verified ZIP and checksum to GitHub Releases.
 

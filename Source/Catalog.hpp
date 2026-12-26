@@ -158,6 +158,47 @@ inline constexpr int maxLevel = 5;
 inline constexpr int ticketCost = 300;
 inline constexpr int basePot = 5000;
 
+enum class Item { Dice, Barrier, Discount, Shield, Key, Seal, Takeover, Count };
+struct Product {
+    Label name, description;
+    int price;
+};
+inline constexpr std::array<Product, int(Item::Count)> products{
+    {{{"遥控骰", "Loaded dice"}, {"掷骰前指定 2 至 12 步", "Choose a total from 2 to 12."}, 1200},
+     {{"路障", "Barricade"},
+      {"放在前方 1 至 12 格，拦下首位经过的对手", "Stop the first rival to cross a chosen space."},
+      650},
+     {{"折租卡", "Half rent"}, {"付租时选择是否减半", "Decide when rent is due."}, 450},
+     {{"免租卡", "Rent shield"}, {"付租时选择是否全免", "Cancel one rent payment."}, 1350},
+     {{"出狱卡", "Jail pass"}, {"入狱后点击使用，免去剩余刑期", "Use before rolling to leave jail."}, 850},
+     {{"停业卡", "Closure"}, {"暂停对手一处地产的下一次收租", "Close a rival property for one visit."}, 950},
+     {{"收购卡", "Buyout"},
+      {"按地价及等级估值的 150% 收购对手未抵押地产", "Acquire an active deed at 150% of its cost."},
+      2400}}};
+inline constexpr int itemCount = int(products.size());
+enum class Use { Home, Shop, Hotel, Bank, Factory, Landmark };
+struct Zoning {
+    Label name, description;
+    int cost;
+};
+inline constexpr std::array<Zoning, 6> developments{
+    {{{"住宅", "Home"}, {"普通租金，无改造费", "Standard rent, no fee."}, 0},
+     {{"商场", "Mall"}, {"对手经过时获得 $120 营业额", "Earn $120 per rival passing."}, 550},
+     {{"酒店", "Hotel"}, {"租金增加 50%，节假日翻倍", "150% rent, doubled on holidays."}, 900},
+     {{"银行", "Bank"}, {"每天获得 $100 利息", "Collect $100 daily interest."}, 1200},
+     {{"工厂", "Factory"}, {"每天产值随新能源车股价变动", "Daily income tracks New Energy Auto."}, 900},
+     {{"地标", "Landmark"}, {"同街区连片租金再加 25%，不叠加", "Add 25% rent to your district, once."}, 1800}}};
+inline constexpr Label headlines[]{{"平稳市况", "Steady market"}, {"高铁开通", "New railway"},
+                                   {"黄金假期", "Holiday rush"},  {"楼市升温", "Building boom"},
+                                   {"股市回调", "Correction"},    {"沿海风暴", "Coastal storm"}};
+inline constexpr Label perks[]{{"道具八折", "20% off items"},
+                               {"每日持股分红", "Daily stock dividends"},
+                               {"起点多领 $400", "Extra $400 salary"},
+                               {"抽卡奖励 $200", "Cards give $200"},
+                               {"升级八折", "20% off upgrades"},
+                               {"银行利息翻倍", "Double bank interest"},
+                               {"彩票优惠 $100", "Save $100 per ticket"},
+                               {"实付租金八折", "Pay 20% less rent"}};
 struct Stock {
     Label name;
     int price, volatility; // Percent

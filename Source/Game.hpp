@@ -16,6 +16,20 @@ int matches(Ticket ticket, Ticket draw);
 struct Player {
     bool bot{}, out{};
     int shields{};
+    std::array<int, itemCount> bag{};
+    int stock(Item item) const {
+        if (item == Item::Shield) return shields;
+        if (item == Item::Key) return keys;
+        return bag.at(int(item));
+    }
+    void add(Item item, int n) {
+        if (item == Item::Shield)
+            shields += n;
+        else if (item == Item::Key)
+            keys += n;
+        else
+            bag.at(int(item)) += n;
+    }
     Money cash = 15000;
     int space{}, prison{}, rest{}, keys{};
     std::array<Money, stocks> shares{};
@@ -25,13 +39,31 @@ struct Deed {
     int owner = -1;
     int level{};
     bool mortgaged{};
+    Use use = Use::Home;
+    bool closed{};
     bool upgradable() const { return owner != -1 && !mortgaged && level < maxLevel; }
 };
 struct Quote {
     std::deque<int> history;
     int price() const { return history.back(); }
 };
-enum class Phase { Ready, Rolling, Walking, Offer, Card, Lottery, Debt, Ending, Over, Trading, Rolled, Arrived };
+enum class Phase {
+    Ready,
+    Rolling,
+    Walking,
+    Offer,
+    Card,
+    Lottery,
+    Debt,
+    Ending,
+    Over,
+    Trading,
+    Rolled,
+    Arrived,
+    Auction,
+    Deal,
+    Defense
+};
 enum class Pace { Relaxed, Normal, Fast, Step };
 enum class Event {
     Start,
@@ -73,7 +105,24 @@ enum class Event {
     Boost,
     Limit,
     Portfolio,
-    Stayed
+    Stayed,
+    AuctionOpened,
+    BidWon,
+    Unsold,
+    Proposed,
+    Accepted,
+    Declined,
+    BoughtItem,
+    Guided,
+    Placed,
+    Stopped,
+    Discounted,
+    Closed,
+    Takeover,
+    Zoned,
+    Income,
+    News,
+    Perk
 };
 struct Entry {
     int day, player;
@@ -82,14 +131,52 @@ struct Entry {
     Money amount;
 };
 
+struct Proposal {
+    int peer = -1, give = -1, want = -1;
+    // Positive cash and one-based item IDs flow from the proposer to the peer.
+    Money cash{};
+    int item{};
+};
+struct AuctionState {
+    std::array<Money, maxPlayers> bids{};
+    int answered() const;
+};
+inline constexpr Money pending = -1, sealed = -2;
 class Game {
   public:
-    explicit Game(std::uint32_t seed, int route = 0, int seats = 2, int humans = 1, bool sprint = false);
+    explicit Game(std::uint32_t seed, int route = 0, int seats = 2, int humans = 1, bool sprint = false,
+                  bool expansion = false, bool abilities = false);
+    bool advanced{}, skills{}, offered{}, usedItem{}, zoned{};
+    int news{}, guided{};
+    uint64_t decision{}, serial{};
+    Proposal deal;
+    AuctionState auction;
+    std::vector<int> barriers;
+    bool bid(int seat, Money price);
+    bool canBid(int seat) const;
+    Money reserve() const;
+    bool validDeal(const Proposal&) const;
+    bool propose(Proposal);
+    bool respond(int seat, bool accept);
+    bool defend(int seat, int option);
+    bool shop(int item);
+    bool use(int item, int targetId);
+    bool develop(int cityId, int type);
+    int priceOf(int item) const;
+    int priceToBuild(int i) const;
+    int ticketPrice() const;
+    bool district(int i, int owner) const;
+    Money due() const;
+    bool skill(int seat) const { return advanced && skills && turn == seat; }
+    void expire();
+    bool validExpansion(bool publicState = false) const;
     int map{};
     bool race{};
     Money fund{};
     int champion = -1;
-    std::span<const Tile> tiles;
+    std::vector<Tile> tiles;
+    std::vector<int> layout;
+    bool setLayout(std::span<const int> slots);
     std::vector<Player> players;
     std::vector<Deed> deeds;
     int size() const { return int(tiles.size()); }
@@ -132,7 +219,7 @@ class Game {
     void advance(); // Exactly one timed transition, animation-independent.
 
     std::string save(bool network = false) const;
-    static std::optional<Game> load(std::string_view data);
+    static std::optional<Game> load(std::string_view data, bool publicState = false);
 
   private:
     std::minstd_rand random;
@@ -140,6 +227,14 @@ class Game {
     int pick(int n);
     void record(Event type, int index = 0, Money amount = 0);
     void land(bool fromCard = false);
+    void salaryPayment();
+    void beginAuction();
+    bool settleAuction();
+    void autoBid(int seat);
+    bool autoAccept() const;
+    void economy();
+    void botTools();
+    void payRent(int option);
     void arrest();
     void checkDebt();
     void nextDay();

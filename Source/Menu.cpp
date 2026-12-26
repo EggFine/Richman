@@ -10,6 +10,8 @@ void Table::openMenu(bool hasSave) {
         const auto root = be::basePath() / "Assets";
         r.loadImage("coast", root / "Seaside.png");
         menuLoaded = true;
+        loadReplay();
+        loadRoomReplay();
         if (!file.empty()) {
             try {
                 const auto path = file.parent_path() / "settings.txt";
@@ -61,7 +63,10 @@ void Table::saveOptions() {
 }
 
 void Table::newGame() {
-    Game fresh(std::random_device{}(), route, seats, 1, sprint);
+    Game fresh(std::random_device{}(), route, seats, 1, sprint, mode > 0, mode == 2);
+    if (!blueprint.empty()) fresh.setLayout(blueprint);
+    tape = {};
+    tapeFull = false;
     fresh.english = g.english;
     fresh.muted = g.muted;
     fresh.pace = g.pace;
@@ -69,16 +74,31 @@ void Table::newGame() {
     atTitle = false;
     resumable = true;
     resetView();
+    remember();
     checkpoint();
 }
 
 void Table::startSession() {
     fromTitle = atTitle;
+    recordedSeat = observer() ? -1 : self();
+    soloFull = tapeFull;
+    soloTape = std::move(tape);
+    tape = {};
+    tapeFull = false;
     atTitle = false;
     resetView();
+    remember();
 }
 
 void Table::menuKey(SDL_Keycode k) {
+    if (k == SDLK_V) {
+        act(Replay);
+        return;
+    }
+    if (k == SDLK_J) {
+        act(NetworkReplay);
+        return;
+    }
     constexpr Action actions[]{Resume, Solo, Multiplayer, Help, Options, Quit};
     const int first = resumable ? 0 : 1;
     if (k == SDLK_UP || k == SDLK_LEFT || k == SDLK_DOWN || k == SDLK_RIGHT || k == SDLK_TAB) {
@@ -165,6 +185,10 @@ void Table::menu() {
         icon(Dot, x, 50, 54, 0, over ? gold : paper);
         icon(symbol, x, 50, 31, 0, ink);
     };
+    if (tape.size() > 1)
+        button({92, 729, 209, 49}, tr("单机回放   V", "Solo replay   V"), Replay, ice, true, 0, 18);
+    if (lanTape.size() > 1)
+        button({319, 729, 208, 49}, tr("联机回放   J", "LAN replay   J"), NetworkReplay, ice, true, 0, 18);
     topButton(1265, Mute, g.muted ? Silent : Volume);
     topButton(1340, Quit, Cross);
 }

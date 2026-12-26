@@ -92,6 +92,180 @@ struct Harness {
         CHECK(!audio.mixer().stats().starved && !audio.mixer().stats().refused);
     }
 
+    // Reproducible mid-game fixture. From here on, only normal UI commands advance play.
+    void marketReel() {
+        Game g(121, 0, 6, 1, true, true, true);
+        g.day = 11;
+        g.news = 2;
+        g.players[0].cash = 23500;
+        g.deeds[1] = {0, 2};
+        g.deeds[5] = {1, 0};
+        g.deeds[8] = {2, 2, false, Use::Factory};
+        g.deeds[11] = {1, 3, false, Use::Hotel};
+        g.deeds[15] = {3, 4, false, Use::Landmark};
+        g.deeds[18] = {4, 2, false, Use::Bank};
+        g.deeds[23] = {5, 3, false, Use::Shop};
+        g.deeds[26] = {0, 5};
+        g.deeds[27] = {3, 1};
+        for (int i = 1; i < 6; ++i) g.players[i].space = 4 * i;
+        Table table(renderer, g, {}, &audio);
+        std::ofstream recording(shots / "audio.f32le", std::ios::binary);
+        recording.exceptions(std::ios::failbit | std::ios::badbit);
+        int n = 0;
+        const auto render = [&](int frames) {
+            for (int i = 0; i < frames; ++i) {
+                table.tick(1.f / 30);
+                table.draw();
+                std::array<float, 3200> stereo;
+                audio.mixer().feed();
+                audio.mixer().render(stereo.data(), 1600);
+                recording.write(reinterpret_cast<const char*>(stereo.data()), sizeof(stereo));
+                renderer.capture(shots / (std::to_string(n++) + ".png"));
+                renderer.present();
+            }
+        };
+        const auto press = [&](float x, float y, int frames) {
+            table.pointer({x, y});
+            render(4);
+            CHECK(table.clickable());
+            table.click({x, y});
+            table.pointer({-1, -1});
+            render(frames);
+        };
+        table.openMenu(true);
+        render(35);
+        table.key(SDLK_RETURN);
+        render(31);
+        table.key(SDLK_D);
+        render(32);
+        press(577, 527, 29);
+        CHECK(table.state().deeds[1].use == Use::Hotel);
+        table.key(SDLK_ESCAPE);
+        render(13);
+        table.key(SDLK_T);
+        render(41);
+        press(684, 742, 62);
+        CHECK(table.state().deeds[5].owner == 0);
+        table.key(SDLK_B);
+        render(29);
+        press(742, 688, 18);
+        press(1019, 679, 17);
+        CHECK(table.state().guided == 6);
+        table.key(SDLK_ESCAPE);
+        render(17);
+        table.key(SDLK_SPACE);
+        render(225);
+        CHECK(table.state().phase == Phase::Offer);
+        press(292, 650, 45);
+        CHECK(table.page() == Page::Auction);
+        press(1048, 566, 8);
+        for (int i = 0; i < 3; ++i) press(901, 567, 4);
+        press(779, 671, 55);
+        CHECK(table.state().deeds[6].owner == 0);
+        table.key(SDLK_C);
+        render(42);
+        table.key(SDLK_RIGHT);
+        render(18);
+        table.key(SDLK_RIGHT);
+        render(18);
+        press(1166, 796, 35);
+        table.scroll(-1);
+        render(23);
+        table.key(SDLK_LEFT);
+        render(39);
+        table.key(SDLK_ESCAPE);
+        render(9);
+        table.key(SDLK_V);
+        render(22);
+        table.scrub({1250, 773});
+        render(24);
+        table.key(SDLK_SPACE);
+        render(39);
+        std::cout << "Captured " << n << " frames\n";
+    }
+    void expansion() {
+        Game g(93, 0, 4, 1, false, true, true);
+        g.deeds[1] = {0, 2};
+        g.deeds[6] = {1, 1, false, Use::Factory};
+        g.deeds[16] = {2, 4, false, Use::Landmark};
+        g.deeds[23] = {3, 5, false, Use::Hotel};
+        g.players[1].space = 6;
+        g.players[2].space = 16;
+        g.players[3].space = 23;
+        Table t(renderer, g);
+        frame(t, "market");
+        click(t, 453, 231);
+        CHECK(t.page() == Page::Bulletin);
+        frame(t, "bulletin");
+        t.key(SDLK_ESCAPE);
+        click(t, 205, 281);
+        CHECK(t.page() == Page::Shop);
+        click(t, 770, 688);
+        CHECK(t.state().current().stock(Item::Dice) == 1);
+        frame(t, "shop");
+        click(t, 1065, 686);
+        CHECK(t.state().guided == 6);
+        t.key(SDLK_ESCAPE);
+        t.key(SDLK_D);
+        CHECK(t.page() == Page::Business);
+        frame(t, "business");
+        click(t, 1042, 390);
+        CHECK(t.state().deeds[1].use == Use::Shop);
+        t.key(SDLK_ESCAPE);
+        t.key(SDLK_T);
+        CHECK(t.page() == Page::Negotiation);
+        click(t, 1089, 582);
+        frame(t, "deal");
+        click(t, 705, 749);
+        CHECK(t.state().phase == Phase::Deal);
+        frame(t, "respond");
+        t.tick(6.f);
+        CHECK(t.state().phase == Phase::Ready);
+        t.key(SDLK_C);
+        CHECK(t.page() == Page::City);
+        frame(t, "city");
+        t.key(SDLK_RIGHT);
+        t.scroll(-1);
+        click(t, 1181, 795);
+        frame(t, "night");
+        t.key(SDLK_ESCAPE);
+        const auto original = t.state().save();
+        t.key(SDLK_V);
+        CHECK(t.inReplay());
+        t.key(SDLK_RIGHT);
+        frame(t, "replay");
+        t.scrub({1325, 770});
+        t.key(SDLK_ESCAPE);
+        CHECK(!t.inReplay() && t.state().save() == original);
+        Table setup(renderer, g);
+        setup.openMenu(false);
+        click(setup, 280, 408);
+        click(setup, 526, 179);
+        CHECK(setup.page() == Page::Editor);
+        click(setup, 321, 269);
+        frame(setup, "editor");
+        click(setup, 620, 269);
+        click(setup, 1180, 764);
+        CHECK(setup.page() == Page::Room);
+        g.players[0].space = 5;
+        g.phase = Phase::Offer;
+        CHECK(g.choose(false) && g.phase == Phase::Auction);
+        Table auctionTable(renderer, g);
+        frame(auctionTable, "auction");
+        click(auctionTable, 904, 568);
+        click(auctionTable, 844, 666);
+        CHECK(auctionTable.state().phase == Phase::Ending);
+        auctionTable.tick(.63f);
+        frame(auctionTable, "settled");
+        g.players[0].space = 6;
+        g.phase = Phase::Defense;
+        g.players[0].shields = 1;
+        Table rentTable(renderer, g);
+        frame(rentTable, "defense");
+        click(rentTable, 932, 615);
+        CHECK(rentTable.state().phase == Phase::Ending && !rentTable.state().current().shields);
+    }
+
     void title() {
         Table t(renderer, Game(8));
         t.openMenu(false);
@@ -276,6 +450,16 @@ struct Harness {
         t.key(SDLK_H);
         frame(t, "history");
         t.key(SDLK_ESCAPE);
+        const auto state = Game::load(be::readFile(save, 512 * 1024));
+        CHECK(state);
+        Table replay(renderer, *state, save);
+        replay.openMenu(true);
+        replay.key(SDLK_V);
+        CHECK(replay.inReplay() && replay.state().day == 1);
+        replay.scrub({1362, 776});
+        CHECK(replay.state().save(true) == state->save(true));
+        replay.key(SDLK_ESCAPE);
+        CHECK(replay.page() == Page::Menu && replay.state().save() == state->save());
         t.key(SDLK_R);
         click(t, 798, 533);
         CHECK(t.state().day == 1 && t.state().players[0].tickets.empty());
@@ -291,6 +475,7 @@ struct Harness {
         CHECK(legacy.state().muted && legacy.state().english && legacy.state().pace == Pace::Fast);
         fs::remove(save);
         fs::remove(sandbox / "settings.txt");
+        fs::remove(sandbox / "game.replay");
         fs::remove(sandbox);
     }
 
@@ -386,6 +571,15 @@ struct Harness {
         owner.key(SDLK_N);
         click(owner, 483, 732);
         CHECK(!owner.connected() && owner.state().map == 0);
+        guest.openMenu(true);
+        const auto progress = guest.state().save();
+        frame(guest, "lan-replay-menu");
+        guest.key(SDLK_J);
+        CHECK(guest.inReplay() && guest.state().map == 1);
+        guest.scrub({1362, 770});
+        CHECK(guest.state().day == 2);
+        guest.key(SDLK_ESCAPE);
+        CHECK(!guest.inReplay() && guest.page() == Page::Menu && guest.state().save() == progress);
     }
 
     void routes() {
@@ -497,6 +691,11 @@ int main(int argc, char** argv) try {
         test.reel();
         return 0;
     }
+    if (argc > 2 && std::string_view(argv[2]) == "--market-reel") {
+        test.marketReel();
+        return 0;
+    }
+    test.expansion();
     test.title();
     test.pacing();
     test.flow();

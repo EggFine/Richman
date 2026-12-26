@@ -1,6 +1,10 @@
 #pragma once
 
 #include "Lan.hpp"
+#include "Animation/Timeline.hpp"
+#include "Core/Replay.hpp"
+#include "Network/Channel.hpp"
+#include "UI/Controls.hpp"
 #include "Models.hpp"
 #include "Sound.hpp"
 #include "Platform/Paths.hpp"
@@ -73,7 +77,15 @@ enum class Page {
     Forfeit,
     History,
     Help,
-    Info
+    Info,
+    Shop,
+    Negotiation,
+    Auction,
+    Defense,
+    Business,
+    City,
+    Editor,
+    Bulletin
 };
 enum class Action {
     Home,
@@ -127,12 +139,50 @@ enum class Action {
     Pick,
     Purchase,
     Prev,
-    Next
+    Next,
+    Store,
+    Barter,
+    Develop,
+    AuctionBid,
+    BidValue,
+    Respond,
+    DefenseChoice,
+    ProductRow,
+    BuyItem,
+    UseItem,
+    Aim,
+    ChoosePeer,
+    OfferPart,
+    OfferMoney,
+    SendDeal,
+    DeedCycle,
+    Zone,
+    MoveTape,
+    Replay,
+    NetworkReplay,
+    Playback,
+    ReplayRate,
+    ReplayExit,
+    SmartView,
+    RulesMode,
+    CityView,
+    RotateCity,
+    CityPlot,
+    Daylight,
+    CityZoom,
+    EditBoard,
+    LayoutCell,
+    ResetLayout,
+    WatchRoom,
+    Rejoin,
+    EditCode,
+    Discover,
+    ReadNews
 };
 struct Button {
-    Rect box;
     Action action;
     int value;
+    bool operator==(const Button&) const = default;
 };
 
 std::string number(Money n);
@@ -151,12 +201,14 @@ class Table {
     unsigned short roomPort() const { return lan.port(); }
     bool connected() const { return lan.status() != Lan::Status::Offline; }
     void draw();
+    void scrub(Point at);
     void pointer(Point at) {
         mouse = at;
         if (atTitle && at.x >= 0) choice = -1;
     }
     bool clickable() const;
     void click(Point at);
+    bool inReplay() const { return replaying(); }
     void key(SDL_Keycode key);
     void scroll(int direction);
     void warn() { saveFailed = true; }
@@ -173,8 +225,12 @@ class Table {
     bool sprint{}, editing{};
     std::string address, ip;
     bool online() const { return lan.status() == Lan::Status::Playing; }
-    int self() const { return online() ? lan.seat() : 0; }
-    bool mine() const { return self() == g.turn && !g.current().out && !g.current().bot; }
+    int self() const {
+        return online() ? lan.seat() : replaying() && replayLan && replaySeat >= 0 ? replaySeat : 0;
+    }
+    bool mine() const {
+        return !replaying() && !observer() && self() == g.turn && !g.current().out && !g.current().bot;
+    }
     bool menuLoaded{}, atTitle{}, resumable = true, stopping{}, fromTitle{}, lanMenu{}, helpFromMenu{},
                                   resetFromRoom{};
     int choice{};
@@ -213,7 +269,67 @@ class Table {
     fs::path file;
     Sound* audio;
     Point mouse{-1, -1};
-    std::vector<Button> buttons;
+    be::ui::Controls<Button> buttons;
+    be::animation::Player animation;
+    bool smart{}, dusk{};
+    int focusCity = -1;
+
+    be::animation::Player liveClock;
+    be::Replay lanTape;
+    bool replayLan{}, soloFull{};
+    int replaySeat = -1, recordedSeat = -1;
+    void archiveRoom();
+    void loadRoomReplay();
+
+    float decisionTime{}, towards{}, cityYaw = -.45f, zoom = 1, yawGoal = -.45f, zoomGoal = 1;
+    float dragX = -1;
+    int mode = 2;
+    int product{}, aim = 6, property = -1;
+    Money bidAmount{};
+    Proposal draft;
+    bool pinEntry{};
+    std::string pin;
+    std::unique_ptr<be::net::Beacon> beacon;
+    std::vector<std::string> rooms;
+    float announcement{};
+    size_t roomIndex{};
+    void discovery(float seconds);
+    bool observer() const { return online() ? lan.watching() : replaying() && replayLan && replaySeat < 0; }
+    void restartClock();
+    void controls();
+    void bulletin();
+    void marketView();
+    void shopView();
+    void auctionView();
+    void dealView();
+    void businessView();
+    void defenseView();
+    void marketAction(Action, int);
+    void submit(Order);
+    int cycleDeed(int owner, int from, int direction, bool allowNone) const;
+    void setProduct(int index);
+    void openMarket(Page next);
+    void cityView();
+    void editorView();
+    be::Replay tape;
+    std::optional<be::Replay> soloTape;
+    std::optional<Game> live;
+    bool replayTitle{}, running{}, tapeFull{};
+    size_t cursor{};
+    float rate = 1;
+    void remember();
+    void loadReplay();
+    void replayAction(Action, int);
+    void playbackBar();
+    void playbackTick(float seconds);
+    void restoreFrame(size_t, bool);
+    bool replaying() const { return live.has_value(); }
+    void saveReplay();
+    std::vector<int> blueprint;
+    int swapFrom = -1;
+    void selectMap(int routeId);
+    void storeMap();
+    void loadMap();
     Page overlay = Page::Board;
     float time{}, elapsed{}, flash{};
     Money amount[maxPlayers]{}, prize{};

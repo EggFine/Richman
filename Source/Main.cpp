@@ -41,6 +41,8 @@ void run(Table& table, be::Window& window, be::Renderer2D& renderer) {
                 break;
             case SDL_EVENT_MOUSE_MOTION:
                 table.pointer(renderer.fromWindow(event.motion.x, event.motion.y));
+                if (event.motion.state & SDL_BUTTON_LMASK)
+                    table.scrub(renderer.fromWindow(event.motion.x, event.motion.y));
                 break;
             case SDL_EVENT_MOUSE_BUTTON_DOWN:
                 if (event.button.button == SDL_BUTTON_LEFT)

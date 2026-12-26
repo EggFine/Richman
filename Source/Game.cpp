@@ -24,19 +24,23 @@ int Game::active() const {
     return int(std::ranges::count(players, false, &Player::out));
 }
 
-Game::Game(std::uint32_t seed, int route, int seats, int humans, bool sprint)
-    : map(route), race(sprint), random(seed) {
+Game::Game(std::uint32_t seed, int route, int seats, int humans, bool sprint, bool expansion, bool abilities)
+    : advanced(expansion), skills(expansion && abilities), map(route), race(sprint), random(seed) {
     if (map < 0 || map >= int(std::size(maps)) || seats < 2 || seats > maxPlayers || humans < 1 || humans > seats)
         throw std::invalid_argument("Invalid game setup");
-    tiles = maps[map];
+    tiles.assign(maps[map].begin(), maps[map].end());
+    layout.resize(tiles.size());
+    std::iota(layout.begin(), layout.end(), 0);
     players.resize(seats);
     deeds.resize(tiles.size());
+    barriers.assign(tiles.size(), -1);
     for (int i = humans; i < seats; ++i) players[i].bot = true;
     for (int i = 0; i < stocks; ++i) market[i].history.assign(5, listings[i].price);
     record(Event::Start);
 }
 
 void Game::record(Event type, int index, Money amount) {
+    ++serial;
     log.push_back({day, turn, type, index, amount});
     if (log.size() > logLimit) log.pop_front();
 }
@@ -61,7 +65,26 @@ Money Game::salePrice(int i) const {
 }
 
 Money Game::rent(int i) const {
-    return deeds[i].mortgaged ? 0 : potentialRent(i, deeds[i]);
+    const auto& d = deeds[i];
+    if (d.mortgaged || d.closed) return 0;
+    Money value = potentialRent(i, d);
+    if (!advanced || d.owner < 0) return value;
+    if (d.use == Use::Hotel) value = value * (news == 2 ? 200 : 150) / 100;
+    if (district(i, d.owner)) {
+        value = value * 5 / 4;
+        const auto start = i / (size() / 4) * (size() / 4);
+        for (int j = start; j < start + size() / 4; ++j)
+            if (deeds[j].owner == d.owner && deeds[j].use == Use::Landmark && !deeds[j].closed &&
+                !deeds[j].mortgaged) {
+                value = value * 5 / 4;
+                break;
+            }
+    }
+    if (news == 1 &&
+        (tiles[(i + 1) % size()].kind == Kind::Ferry || tiles[(i + size() - 1) % size()].kind == Kind::Ferry))
+        value = value * 3 / 2;
+    if (news == 5 && (map == 2 || d.use == Use::Hotel)) value = value * 3 / 4;
+    return value;
 }
 
 Money Game::netWorth(int player) const {
@@ -77,7 +100,7 @@ bool Game::canManage() const {
 
 bool Game::canBuy() const {
     const auto& d = deeds[position()];
-    return phase == Phase::Offer && city(position()) && current().cash >= tiles[position()].price &&
+    return phase == Phase::Offer && city(position()) && current().cash >= priceToBuild(position()) &&
            (d.owner == -1 || (d.owner == turn && d.upgradable()));
 }
 
@@ -101,7 +124,12 @@ bool Game::roll() {
         record(Event::Skip, p.prison);
         phase = Phase::Ending;
     } else {
-        dice = {pick(6) + 1, pick(6) + 1};
+        if (guided) {
+            const int a = guided / 2;
+            dice = {a, guided - a};
+            guided = 0;
+        } else
+            dice = {pick(6) + 1, pick(6) + 1};
         steps = dice[0] + dice[1];
         phase = Phase::Rolling;
     }
@@ -109,8 +137,9 @@ bool Game::roll() {
 }
 
 bool Game::automatic() const {
-    return phase == Phase::Trading || phase == Phase::Rolled || phase == Phase::Arrived ||
-           phase == Phase::Rolling || phase == Phase::Walking || phase == Phase::Ending ||
+    return (phase == Phase::Deal && players[deal.peer].bot) || phase == Phase::Trading ||
+           phase == Phase::Rolled || phase == Phase::Arrived || phase == Phase::Rolling ||
+           phase == Phase::Walking || phase == Phase::Ending ||
            (current().bot && (phase == Phase::Ready || phase == Phase::Offer || phase == Phase::Card));
 }
 
@@ -118,6 +147,7 @@ void Game::advance() {
     if (!automatic()) return;
     auto& p = players[turn];
     switch (phase) {
+    case Phase::Deal: respond(deal.peer, autoAccept()); break;
     case Phase::Ready: {
         const bool used = useKey();
         const Money previous = p.cash;
@@ -126,7 +156,9 @@ void Game::advance() {
         int traded = 0;
         for (int i = 0; i < stocks; ++i) traded += portfolio[i] != p.shares[i];
         if (traded || previous != p.cash) record(Event::Portfolio, traded, p.cash - previous);
-        if (used || traded || previous != p.cash)
+        const auto trades = serial;
+        botTools();
+        if (used || traded || previous != p.cash || serial != trades)
             phase = Phase::Trading;
         else
             roll();
@@ -141,13 +173,29 @@ void Game::advance() {
     case Phase::Arrived: land(); break;
     case Phase::Walking:
         p.space = (p.space + 1) % size();
-        if (!p.space) {
-            p.cash += salary;
-            record(Event::Salary, 0, salary);
+        if (!p.space) salaryPayment();
+        if (advanced) {
+            const auto& d = deeds[p.space];
+            if (d.owner >= 0 && d.owner != turn && d.use == Use::Shop && !d.mortgaged && !d.closed) {
+                players[d.owner].cash += 120;
+                record(Event::Income, p.space, 120);
+                log.back().player = d.owner;
+            }
+            if (barriers[p.space] >= 0 && barriers[p.space] != turn) {
+                barriers[p.space] = -1;
+                steps = 1;
+                record(Event::Stopped, p.space);
+            }
         }
         if (--steps == 0) phase = Phase::Arrived;
         break;
-    case Phase::Offer: choose(canBuy()); break;
+    case Phase::Offer: {
+        const int i = position();
+        const bool sendToAuction = advanced && deeds[i].owner < 0 && !district(i, turn) &&
+                                   (current().cash < priceToBuild(i) + 1700 || pick(5) == 0);
+        choose(canBuy() && !sendToAuction);
+        break;
+    }
     case Phase::Card: flip(); break;
     case Phase::Ending:
         // Preserve the v1 dual game calendar. Larger games settle at the end of each round.
@@ -169,6 +217,7 @@ void Game::advance() {
             }
         }
         dice = {};
+        offered = usedItem = zoned = false;
         phase = Phase::Ready;
         break;
     default: break;
@@ -192,16 +241,11 @@ void Game::land(bool fromCard) {
         if (d.owner == -1 || (d.owner == turn && d.upgradable())) {
             phase = Phase::Offer;
         } else if (d.owner != turn) {
-            const Money due = rent(i);
-            if (due > 0 && p.shields) {
-                --p.shields;
-                record(Event::Block, i, due);
-                break;
-            }
-            p.cash -= due;
-            players[d.owner].cash += due;
-            record(due ? Event::Rent : Event::Free, i, due);
-            checkDebt();
+            if (advanced && !p.bot && due() > 0 && (p.shields || p.stock(Item::Discount))) {
+                phase = Phase::Defense;
+                ++decision;
+            } else
+                payRent(!due() ? 0 : p.shields ? 2 : p.stock(Item::Discount) ? 1 : 0);
         } else
             record(Event::Stayed, i);
         break;
@@ -232,6 +276,10 @@ void Game::land(bool fromCard) {
                 target = pick(size());
             } while (!tiles[target].destination());
         }
+        if (skill(3)) {
+            p.cash += 200;
+            record(Event::Perk, turn, 200);
+        }
         record(Event::Card, card);
         phase = Phase::Card;
         break;
@@ -239,8 +287,7 @@ void Game::land(bool fromCard) {
         // Stop on the next station without triggering it again.
         int next = (i + size() / 2) % size();
         if (next < i) {
-            p.cash += salary;
-            record(Event::Salary, 0, salary);
+            salaryPayment();
         }
         p.space = next;
         record(Event::Express, next);
@@ -283,12 +330,16 @@ bool Game::choose(bool buy) {
     const int i = position();
     auto& d = deeds[i];
     if (buy) {
-        players[turn].cash -= tiles[i].price;
+        const auto cost = priceToBuild(i);
+        players[turn].cash -= cost;
         if (d.owner == -1)
             d.owner = turn;
         else
             ++d.level;
-        record(d.level ? Event::Upgrade : Event::Buy, i, tiles[i].price);
+        record(d.level ? Event::Upgrade : Event::Buy, i, cost);
+    } else if (advanced && d.owner == -1) {
+        beginAuction();
+        return true;
     } else
         record(Event::Pass, i);
     phase = Phase::Ending;
@@ -327,8 +378,7 @@ bool Game::flip() {
     case Effect::Steps: {
         const int next = c.effect == Effect::Travel ? destination : (p.space + c.amount + size()) % size();
         if (c.amount > 0 && next < p.space) {
-            p.cash += salary;
-            record(Event::Salary, 0, salary);
+            salaryPayment();
         }
         p.space = next;
         record(Event::Travel, next);
@@ -417,6 +467,8 @@ bool Game::concede() {
     record(Event::Out);
     auto& p = players[turn];
     p.out = true;
+    for (auto& b : barriers)
+        if (b == turn) b = -1;
     p.tickets.clear();
     p.shares = {};
     for (auto& deed : deeds)
@@ -447,6 +499,12 @@ void Game::checkDebt() {
 void Game::takeOver(int seat) {
     if (seat < 0 || seat >= count()) return;
     players[seat].bot = true;
+    if (phase == Phase::Auction && auction.bids[seat] == pending) {
+        autoBid(seat);
+        settleAuction();
+    }
+    if (phase == Phase::Deal && seat == turn) respond(turn, false);
+    if (phase == Phase::Defense && seat == turn) expire();
     if (turn != seat) return;
     if (phase == Phase::Lottery) closeLottery();
     if (phase == Phase::Debt) {
@@ -508,11 +566,11 @@ void Game::invest() {
 
 bool Game::ticket(Ticket numbers) {
     auto& p = players[turn];
-    if (!validTicket(numbers) || p.cash < ticketCost || p.tickets.size() >= ticketLimit) return false;
+    if (!validTicket(numbers) || p.cash < ticketPrice() || p.tickets.size() >= ticketLimit) return false;
     std::ranges::sort(numbers);
-    p.cash -= ticketCost;
+    p.cash -= ticketPrice();
     p.tickets.push_back(numbers);
-    jackpot += ticketCost / 2;
+    jackpot += ticketPrice() / 2;
     record(Event::TicketBought, 0, numbers[0] * 10000 + numbers[1] * 100 + numbers[2]);
     return true;
 }
@@ -570,6 +628,7 @@ void Game::nextDay() {
         q.history.push_back(std::clamp(next, 10, maxQuote));
         if (q.history.size() > 10) q.history.pop_front();
     }
+    if (advanced) economy();
     if (--untilDraw == 0) draw();
 }
 } // namespace rich

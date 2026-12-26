@@ -188,6 +188,10 @@ void timingSave() {
     Game legacy(7, 2, 6, 1, true);
     auto old = legacy.save();
     old[8] = '2';
+    // Pre-expansion saves end with the event log directly after the price histories.
+    const size_t extra = old.find("\n0 1 2 3 4 5 6 7 8 9 ");
+    CHECK(extra != std::string::npos);
+    old.erase(extra, old.find("\n1\n1 0 0 0 0\nEND", extra) - extra);
     auto loaded = Game::load(old);
     CHECK(loaded && loaded->players.size() == 6 && loaded->map == 2 && loaded->pace == Pace::Relaxed);
 }
