@@ -89,7 +89,7 @@ void Models::transitScene(const Game& g, const CityFrame& f) {
     const Ride mode = g.journey.ride;
     const bool service = g.inTransit();
     const auto line = connection(g, g.position(), g.nextSpace(), mode);
-    if (!f.subterranean && !f.strategic && g.traffic()) {
+    if (!f.subterranean && !f.strategic && g.hasPlan()) {
         // Runway lamps mark the island's terminals from both approach directions.
         for (int node : network.airports) {
             const auto side = plotAngle(node, size);
@@ -198,7 +198,7 @@ void Models::transitScene(const Game& g, const CityFrame& f) {
         }
     }
     for (int node = 0; node < size; ++node) {
-        const int branch = network.branch(node);
+        const int branch = g.on(Module::Branches) ? network.branch(node) : -1;
         const auto angle = plotAngle(node, size);
         if (branch >= 0) {
             auto curve = connection(g, node, branch, Ride::Branch);
@@ -222,12 +222,12 @@ void Models::transitScene(const Game& g, const CityFrame& f) {
                 }
             }
         }
-        if (bayBoard && node % 16 >= 12) {
-            const auto path = connection(g, node, network.road(node), Ride::Road);
+        if (bayBoard && (node % 16 >= 12 || (node % 16 == 4 && !g.on(Module::Branches)))) {
+            const auto path = connection(g, node, g.forward(node), Ride::Road);
             path.ribbon(lanes, {.109f, .195f, .273f}, .729f);
             path.ribbon(railBed, {1, .942f, .73f}, .04f, .23f, .15f);
         }
-        const Hub hub = g.hub(node);
+        const Hub hub = network.hubs[node];
         if (hub == Hub::None || hub == Hub::Exchange) continue;
         const auto name = hub == Hub::Metro     ? "metroGate"
                           : hub == Hub::Airport ? "terminal"
@@ -239,7 +239,7 @@ void Models::transitScene(const Game& g, const CityFrame& f) {
             add(name, pos + vec3(0, .018f, 0), angle, .86f * pad);
             if (hub == Hub::Port) add("crane", pos + vec3(0, .06f, 0), angle, .53f);
         }
-        if (f.strategic && hub == Hub::Metro)
+        if (g.on(Module::Transport) && f.strategic && hub == Hub::Metro)
             highlight(node, network.link(node, Ride::Metro), Ride::Metro, {.056f, .64f, .91f}, .078f, true);
     }
     if (!lanes.indices.empty()) stage.add(&lanes, at({0, .041f, 0}));

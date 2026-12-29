@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Catalog.hpp"
+#include "Family.hpp"
 #include "Traffic.hpp"
 #include <deque>
 #include <optional>
@@ -141,7 +142,8 @@ enum class Event {
     Commission,
     TransitNews,
     NextPort,
-    Extension
+    Extension,
+    Rescued
 };
 struct Entry {
     int day, player;
@@ -165,6 +167,22 @@ class Game {
   public:
     explicit Game(std::uint32_t seed, int route = 0, int seats = 2, int humans = 1, bool sprint = false,
                   bool expansion = false, bool abilities = false);
+    bool modern{};
+    Family rules;
+    bool configure(const Family&, RoutePlan = {});
+    bool on(Module) const;
+    bool newsApplies(int) const;
+    int actor(int i) const { return modern && i >= 0 && i < maxPlayers ? rules.styles[i].actor : i; }
+    int color(int i) const { return modern && i >= 0 && i < maxPlayers ? rules.styles[i].color : i; }
+    int limit() const;
+    bool assisted() const { return modern && rules.goal == Goal::Friendly; }
+    bool hotSeat() const;
+    int localSeat() const;
+    int setId(int node) const;
+    int missing(int node, int owner) const;
+    int groupSize(int node) const;
+    void adaptTiles();
+    bool validFamily() const;
     bool advanced{}, skills{}, offered{}, usedItem{}, zoned{}, countered{};
     int difficulty = 1;
     int news{}, guided{};
@@ -190,14 +208,19 @@ class Game {
     int ticketPrice() const;
     bool district(int i, int owner) const;
     Money due() const;
-    bool skill(int seat) const { return advanced && skills && turn == seat; }
+    bool skill(int seat) const { return advanced && skills && actor(turn) == seat; }
     void expire();
     bool validExpansion(bool publicState = false) const;
     Journey journey;
     bool enableTraffic(RoutePlan plan = {});
-    bool traffic() const { return bool(journey.map); }
+    bool hasPlan() const { return bool(journey.map); }
+    bool traffic() const {
+        return hasPlan() && (!modern || rules.has(Module::Transport) || rules.has(Module::Branches));
+    }
     bool validTraffic() const;
-    Hub hub(int node) const { return traffic() ? journey.map->hubs.at(node) : Hub::None; }
+    Hub hub(int node) const {
+        return hasPlan() && on(Module::Transport) ? journey.map->hubs.at(node) : Hub::None;
+    }
     int forward(int from, int n = 1) const;
     int destination() const;
     int nextSpace() const { return journey.next >= 0 ? journey.next : forward(position()); }

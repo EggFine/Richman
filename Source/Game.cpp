@@ -85,7 +85,9 @@ Money Game::rent(int i) const {
             }
     }
     if (news == 1 &&
-        (tiles[(i + 1) % size()].kind == Kind::Ferry || tiles[(i + size() - 1) % size()].kind == Kind::Ferry))
+        (modern ? (hub((i + 1) % size()) == Hub::Metro || hub((i + size() - 1) % size()) == Hub::Metro)
+                : (tiles[(i + 1) % size()].kind == Kind::Ferry ||
+                   tiles[(i + size() - 1) % size()].kind == Kind::Ferry)))
         value = value * 3 / 2;
     if (news == 5 && (map == 2 || d.use == Use::Hotel)) value = value * 3 / 4;
     if (traffic()) {
@@ -218,7 +220,7 @@ void Game::advance() {
         if (advanced) {
             const auto& d = deeds[p.space];
             if (d.owner >= 0 && d.owner != turn && d.use == Use::Shop && !d.mortgaged && !d.closed) {
-                const Money revenue = traffic() ? 120 + activity(journey.map->region(p.space)) * 30 : 120;
+                const Money revenue = hasPlan() ? 120 + activity(journey.map->region(p.space)) * 30 : 120;
                 players[d.owner].cash += revenue;
                 record(Event::Income, p.space, revenue);
                 log.back().player = d.owner;
@@ -235,7 +237,7 @@ void Game::advance() {
         break;
     case Phase::Offer: {
         const int i = position();
-        const bool expansion = advanced && deeds[i].owner < 0;
+        const bool expansion = on(Module::Auctions) && deeds[i].owner < 0;
         const Money left = current().cash - priceToBuild(i);
         const Money reserveForNext = riskReserve(turn);
         const bool prized = district(i, turn) || turn == 2 || turn == 7;
@@ -248,15 +250,26 @@ void Game::advance() {
     case Phase::Card: flip(); break;
     case Phase::Ending:
         settleTrip();
+        if (modern && rules.goal == Goal::Wealth) {
+            for (int j = 0; j < count(); ++j) {
+                const int i = (turn + j) % count();
+                if (!players[i].out && netWorth(i) >= targetWealth) {
+                    champion = i;
+                    phase = Phase::Over;
+                    record(Event::Limit, i, netWorth(i));
+                    return;
+                }
+            }
+        }
         // Preserve the v1 dual game calendar. Larger games settle at the end of each round.
         {
-            const bool classic = !race && count() == 2 && map == 0;
+            const bool classic = !modern && !race && count() == 2 && map == 0;
             const int previous = turn;
             do {
                 turn = (turn + 1) % count();
             } while (current().out);
             if (classic ? previous == 0 : turn <= previous) {
-                if (race && day >= seasonDays) {
+                if (limit() && day >= limit()) {
                     for (int i = 0; i < count(); ++i)
                         if (!players[i].out && (champion < 0 || netWorth(i) > netWorth(champion))) champion = i;
                     phase = Phase::Over;
@@ -291,7 +304,7 @@ void Game::land(bool fromCard) {
         if (d.owner == -1 || (d.owner == turn && d.upgradable())) {
             phase = Phase::Offer;
         } else if (d.owner != turn) {
-            if (advanced && !p.bot && due() > 0 && (p.shields || p.stock(Item::Discount))) {
+            if (on(Module::Items) && !p.bot && due() > 0 && (p.shields || p.stock(Item::Discount))) {
                 phase = Phase::Defense;
                 ++decision;
             } else
@@ -320,7 +333,10 @@ void Game::land(bool fromCard) {
     case Kind::Fate:
     case Kind::Chance:
         if (fromCard) break;
-        card = (kind == Kind::Fate ? 0 : perDeck) + pick(perDeck);
+        do {
+            card = (kind == Kind::Fate ? 0 : perDeck) + pick(perDeck);
+        } while ((deck[card].effect == Effect::Shares && !on(Module::Stocks)) ||
+                 (modern && !on(Module::Lottery) && card == 0));
         if (deck[card].effect == Effect::Travel) {
             do {
                 target = pick(size());
@@ -391,7 +407,7 @@ bool Game::choose(bool buy) {
         else
             ++d.level;
         record(d.level ? Event::Upgrade : Event::Buy, i, cost);
-    } else if (advanced && d.owner == -1) {
+    } else if (on(Module::Auctions) && d.owner == -1) {
         beginAuction();
         return true;
     } else
@@ -499,7 +515,7 @@ bool Game::transaction(int i, Money quantity) {
 }
 
 bool Game::trade(int i, Money quantity) {
-    if (!canManage() || !transaction(i, quantity)) return false;
+    if (!on(Module::Stocks) || !canManage() || !transaction(i, quantity)) return false;
     if (phase == Phase::Debt) checkDebt();
     return true;
 }
@@ -518,9 +534,9 @@ bool Game::sell(int i) {
 
 bool Game::concede() {
     if (phase != Phase::Debt) return false;
-    record(Event::Out);
     auto& p = players[turn];
-    p.out = true;
+    p.out = !assisted();
+    if (p.out) record(Event::Out);
     for (auto& l : journey.leases)
         if (l.owner == turn) l = {};
     p.boarding = -1;
@@ -531,6 +547,14 @@ bool Game::concede() {
     p.shares = {};
     for (auto& deed : deeds)
         if (deed.owner == turn) deed = {};
+    if (assisted()) {
+        p.cash = 4000;
+        p.bag = {};
+        p.shields = p.keys = 0;
+        record(Event::Rescued, 0, p.cash);
+        phase = Phase::Ending;
+        return true;
+    }
     if (active() == 1) {
         for (int i = 0; i < count(); ++i)
             if (!players[i].out) champion = i;
@@ -602,6 +626,7 @@ void Game::invest() {
     for (int i = 0; i < stocks; ++i) {
         const auto& history = market[i].history;
         const int price = market[i].price();
+        if (!on(Module::Stocks)) break;
         const double average = std::accumulate(history.begin(), history.end(), 0.) / double(history.size());
         const auto last = history.end();
         const double trend = std::accumulate(last - 3, last, 0.) / std::accumulate(last - 5, last - 2, 0.) - 1.;
@@ -630,7 +655,9 @@ void Game::invest() {
 
 bool Game::ticket(Ticket numbers) {
     auto& p = players[turn];
-    if (!validTicket(numbers) || p.cash < ticketPrice() || p.tickets.size() >= ticketLimit) return false;
+    if (!on(Module::Lottery) || !validTicket(numbers) || p.cash < ticketPrice() ||
+        p.tickets.size() >= ticketLimit)
+        return false;
     std::ranges::sort(numbers);
     p.cash -= ticketPrice();
     p.tickets.push_back(numbers);
@@ -687,6 +714,7 @@ void Game::nextDay() {
     ++day;
     for (int i = 0; i < stocks; ++i) {
         auto& q = market[i];
+        if (!on(Module::Stocks)) break;
         const int spread = listings[i].volatility * 100;
         const Money factor = 10000 + pick(2 * spread) - spread;
         const int next = int(factor * q.price() / 10000);
@@ -695,6 +723,6 @@ void Game::nextDay() {
     }
     if (advanced) economy();
     trafficDay(closing);
-    if (--untilDraw == 0) draw();
+    if (on(Module::Lottery) && --untilDraw == 0) draw();
 }
 } // namespace rich

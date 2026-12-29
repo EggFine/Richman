@@ -214,16 +214,23 @@ void Table::bulletin() {
         {"岛屿及酒店租金降低 25%，股价也会波动。", "Island and hotel rents fall 25%. Stocks react."}};
     text(tr("距离下期  ", "Next update in  ") + number(5 - (g.day - 1) % 5) + tr(" 天", " days"), 1055, 122, 19,
          grey, 1);
+    int index = 0;
     for (int i = 0; i < 6; ++i) {
-        const float y = 186.f + i * 79;
+        if (!g.newsApplies(i)) continue;
+        const float y = 186.f + index++ * 79;
         const bool current = i == g.news;
         box({281, y, 838, 66}, 16, current ? ink : rgb(0xe8f0f4));
         icon(current ? Spark : Dot, 314, y + 33, current ? 31.f : 10.f, 0, current ? gold : grey);
         text(headlines[i](g.english), 349, y + 33, 21, current ? gold : ink, 0, 198);
-        text(effectsByNews[i](g.english), 547, y + 33, 18, current ? white : grey, 0, 545);
+        text(g.modern && i == 1 ? tr("紧邻地铁站的城市租金增加 50%。", "Rents near metro stations rise 50%.")
+             : g.modern && i == 5 && !g.on(Module::Stocks)
+                 ? tr("海岛或酒店租金降低 25%。", "Island or hotel rents fall 25%.")
+                 : std::string(effectsByNews[i](g.english)),
+             547, y + 33, 18, current ? white : grey, 0, 545);
     }
-    text(tr("同侧持有两处及以上未抵押地产，街区租金提高 25%。",
-            "Own two active deeds on one side to raise rents there by 25%."),
+    text(g.modern ? tr("集齐一组同色地产，全组租金提高 25%。", "Complete a set to raise its rents by 25%.")
+                  : tr("同侧持有两处及以上未抵押地产，街区租金提高 25%。",
+                       "Own two active deeds on one side to raise rents there by 25%."),
          700, 695, 19, green, .5f, 840);
     button({514, 734, 372, 54}, tr("返回棋盘", "Back to board"), Close);
 }
@@ -267,7 +274,7 @@ void Table::auctionView() {
     for (int j = 0; j < g.count(); ++j) {
         const float x = 700 + (j - (g.count() - 1) * .5f) * 100;
         face(j, x, 400, 65);
-        text(name(j), x, 443, 16, team[j], .5f, 93);
+        text(name(j), x, 443, 16, team[g.color(j)], .5f, 93);
         text(g.players[j].out               ? tr("出局", "Out")
              : g.auction.bids[j] == pending ? tr("考虑中", "Thinking")
                                             : tr("已封标", "Sealed"),
@@ -297,7 +304,7 @@ void Table::defenseView() {
     panel({353, 167, 694, 559}, tr("过路费", "Rent due"), House, false);
     models.building(r, g.deeds[i].level, {520, 382 + slide}, 221, -.52f + .30f * std::sin(time), g.deeds[i].use);
     text(tileName(i), 828, 330, 32);
-    text(name(g.deeds[i].owner), 828, 386, 21, team[g.deeds[i].owner]);
+    text(name(g.deeds[i].owner), 828, 386, 21, team[g.color(g.deeds[i].owner)]);
     text(cash(cost), 828, 450, 32, red);
     const int half = g.current().stock(Item::Discount);
     text(tr("折租卡 ", "Half rent ") + number(half) + tr("      免租卡 ", "      Shields ") +
@@ -320,8 +327,8 @@ void Table::dealView() {
         int index = 0;
         for (int i = 0; i < g.count(); ++i) {
             if (i == g.turn || g.players[i].out) continue;
-            button({245.f + index++ * 131, 161, 120, 48}, name(i), ChoosePeer, i == peer ? team[i] : ice, true, i,
-                   17);
+            button({245.f + index++ * 131, 161, 120, 48}, name(i), ChoosePeer, i == peer ? team[g.color(i)] : ice,
+                   true, i, 17);
         }
     } else
         text(tr("确认后同时交割，抵押或停业的地产无法交易",
@@ -335,7 +342,7 @@ void Table::dealView() {
         const int card = i ? -offer.item : offer.item;
         box({x, 238, 438, 290}, 22, rgb(0xe7f0f4));
         face(seat, x + 54, 288, 75);
-        text(name(seat) + tr("  交付", " gives"), x + 103, 274, 25, team[seat], 0, 300);
+        text(name(seat) + tr("  交付", " gives"), x + 103, 274, 25, team[g.color(seat)], 0, 300);
         text(tr("持有现金  ", "Cash on hand  ") + cash(g.players[seat].cash), x + 103, 311, 17, grey, 0, 300);
         const auto title =
             lot < 0 ? tr("无地产", "No property") : tileName(lot) + "  Lv." + number(g.deeds[lot].level);
@@ -343,15 +350,19 @@ void Table::dealView() {
             button({x + 24, 349, 390, 57}, title + tr("     切换", "     Change"), OfferPart, white, true, i, 19);
         else
             text(title, x + 219, 375, 24);
-        icon(TicketIcon, x + 49, 446, 33);
-        text(card > 0 ? products[card - 1].name(g.english) : tr("无道具", "No item"), x + 80, 446, 20, ink, 0);
+        if (g.on(Module::Items)) {
+            icon(TicketIcon, x + 49, 446, 33);
+            text(card > 0 ? products[card - 1].name(g.english) : tr("无道具", "No item"), x + 80, 446, 20, ink,
+                 0);
+        }
         icon(Coin, x + 49, 494, 32);
         text(cash(std::max<Money>(0, paying)), x + 80, 494, 21, ink, 0);
         if (lot >= 0)
             models.building(r, g.deeds[lot].level, {x + 342, 465 + slide}, 108, -.48f, g.deeds[lot].use);
     }
     if (writing) {
-        button({246, 559, 210, 52}, tr("切换道具", "Cycle item"), OfferPart, ice, true, 2, 19);
+        if (g.on(Module::Items))
+            button({246, 559, 210, 52}, tr("切换道具", "Cycle item"), OfferPart, ice, true, 2, 19);
         const int adjustments[]{-1000, -100, 0, 100, 1000};
         for (int i = 0; i < 5; ++i) {
             int v = adjustments[i];
@@ -440,7 +451,7 @@ void Table::shopView() {
         box(row, 17, i == product ? ink : hot(row) ? rgb(0xffeab1) : rgb(0xe4edf3));
         icon(itemIcon[i], 258, row.y + 38, 48);
         text(products[i].name(g.english), 302, row.y + 37, 21, i == product ? paper : ink, 0, 163);
-        text(cash(products[i].price * (g.skills && self() == 0 ? 8 : 10) / 10), 541, row.y + 37, 19,
+        text(cash(products[i].price * (g.skills && g.actor(self()) == 0 ? 8 : 10) / 10), 541, row.y + 37, 19,
              i == product ? gold : green, 1);
         text("x" + number(p.stock(Item(i))), 603, row.y + 37, 18, i == product ? ice : grey, 1);
     }
@@ -468,7 +479,7 @@ void Table::shopView() {
         text(jailPass ? tr("入狱时可用", "Available in jailPass")
                       : tr("付租时可以选择使用", "Use when rent is due"),
              917, 586, 21, grey);
-    const int price = goods.price * (g.skills && self() == 0 ? 8 : 10) / 10;
+    const int price = goods.price * (g.skills && g.actor(self()) == 0 ? 8 : 10) / 10;
     button({655, 651, 258, 68}, tr("购买  ", "Buy  ") + cash(price), BuyItem, gold,
            ready && p.cash >= price && p.stock(item) < 9, 0, 21);
     const bool target = deed                    ? aim >= 0 && (item != Item::Takeover ||
@@ -478,7 +489,7 @@ void Table::shopView() {
     button({933, 651, 246, 68}, tr("立即使用", "Use item"), UseItem, blue,
            ready && p.stock(item) > 0 && (jailPass ? p.prison > 0 : target && !g.usedItem));
     text(g.usedItem ? tr("本回合已使用道具", "Item used this turn")
-         : g.skills ? perks[self()](g.english)
+         : g.skills ? perks[g.actor(self())](g.english)
                     : tr("掷骰前可主动使用一次", "Use one active item before rolling."),
          917, 767, 19, grey, .5f, 480);
 }

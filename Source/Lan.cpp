@@ -58,7 +58,7 @@ namespace {
 using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
 constexpr size_t maxPayload = 512 * 1024 + 256;
-constexpr auto hello = "RICHMAN/90";
+constexpr auto hello = "RICHMAN/91";
 std::string token() {
     std::random_device rd;
     std::string s;
@@ -96,6 +96,7 @@ struct Lan::Impl {
     std::vector<std::unique_ptr<Peer>> peers;
     Status status = Status::Offline;
     Error error = Error::None;
+    std::optional<Family> setup;
     bool host{}, sprint{}, advanced{}, skills{}, viewer{};
     int difficulty = 1;
     int seat{}, map{}, cap = 8, connected = 1, observers{};
@@ -315,6 +316,7 @@ bool Lan::host(int map, int capacity, bool sprint, unsigned short port, bool adv
     l.sprint = sprint;
     l.difficulty = std::clamp(difficulty, 0, 2);
     l.advanced = advanced;
+    l.setup.reset();
     l.skills = skills;
     l.pin = code.empty() ? "-" : code;
     return true;
@@ -356,6 +358,9 @@ bool Lan::reconnect() {
     return join(saved.ip, saved.port, false, "@");
 }
 
+void Lan::configure(const Family& setup) {
+    if (owner() && status() == Status::Lobby) impl->setup = setup;
+}
 void Lan::transport(RoutePlan plan) {
     if (owner() && status() == Status::Lobby) impl->network = plan;
 }
@@ -367,7 +372,10 @@ bool Lan::start(Game& game, std::uint32_t seed) {
     if (l.status != Status::Lobby || !l.host || l.connected < 2) return false;
     Game fresh(seed, l.map, l.cap, l.connected, l.sprint, l.advanced, l.skills);
     fresh.difficulty = l.difficulty;
-    if (l.network && !fresh.enableTraffic(*l.network)) return false;
+    if (l.setup) {
+        if (!fresh.configure(*l.setup, l.network.value_or(RoutePlan::standard(fresh.size())))) return false;
+    } else if (l.network && !fresh.enableTraffic(*l.network))
+        return false;
     if (!l.layout.empty() && !fresh.setLayout(l.layout)) return false;
     fresh.english = game.english;
     fresh.muted = game.muted;
@@ -383,7 +391,7 @@ void Lan::publish(const Game& game) {
 }
 
 bool Lan::sendOrder(Game& game, Order order) {
-    if (status() == Status::Offline) return applyOrder(game, 0, order);
+    if (status() == Status::Offline) return applyOrder(game, game.localSeat(), order);
     if (status() != Status::Playing || watching()) return false;
     if (owner()) return applyOrder(game, seat(), order);
     if (game.turn != seat() && order.type != Move::Bid && order.type != Move::Answer &&

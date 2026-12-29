@@ -892,6 +892,8 @@ struct Harness {
         click(table, 589, 269);
         for (int i = 0; i < 6; ++i) click(table, 586, 459);
         click(table, 806, 452);
+        CHECK(table.page() == Page::GoalSelect);
+        click(table, 690, 700);
         frame(table, "room");
         click(table, 430, 557);
         CHECK(table.page() == Page::Reset);

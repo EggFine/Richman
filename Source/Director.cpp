@@ -143,7 +143,8 @@ void CityDirector::update(const Game& g, float seconds, float clock, float progr
     f.hour = std::fmod(24.f + f.hour + std::remainder(hour - f.hour, 24.f) * (1 - std::exp(-seconds * 6)), 24.f);
 }
 int CityDirector::pick(const Game& g, vec2 point) const {
-    if (point.x < cityViewport.x || point.y < cityViewport.y || point.x >= cityViewport.x + cityViewport.z ||
+    if (point.x < cityViewport.x || point.y < cityViewport.y ||
+        point.x >= cityViewport.x + (frame.wide ? 1000.f : cityViewport.z) ||
         point.y >= cityViewport.y + cityViewport.w)
         return -1;
     const auto ray = frame.view.ray(point);

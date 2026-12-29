@@ -12,5 +12,5 @@ build_subsets(
     root.glob("Source/*.*pp"),
     {"Table.ttf": ("RichmanSans", 735)},
     root / "Assets",
-    extra="，。！？、…×—￥「」",
+    extra="，。！？、…×—￥「」" + "".join(chr(i) for i in range(0x4E00, 0x9FF0)),
 )

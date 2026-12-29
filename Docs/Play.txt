@@ -1,70 +1,72 @@
-大富翁 RICHMAN 9.0
+大富翁 RICHMAN 9.1    欢乐家庭
 Windows x64
 
-请先完整解压，再双击 Richman.exe。请把 Assets 和 Licenses 文件夹留在程序旁边。
+完整解压并运行 Richman.exe，保留 Assets 与 Licenses 文件夹。
 
-城市图鉴
-主菜单点「城市图鉴」或按 B 浏览全部座驾与地产。Tab 切换分类，左右键切换模型，左键拖动旋转，W 切换昼夜。建筑页面可以预览各个等级。Esc 返回主菜单。
+第一次玩
+主菜单点「新手教学」或按 F2。第一次掷骰、买地、收租、升级、翻卡、付租、看资产和结算都可以动手试。需要选择时点选项或按 1、2，点黄色按钮或按空格确认。选错可以重试。按 Esc 退出，练习不改变正式进度。
 
-单人游戏
-从主菜单选择“开始游戏”，选择地图、人数和赛制，其余席位由 AI 补齐。进度保存在 %APPDATA%\bEngine\Richman\game.sav，下次启动可选择“继续游戏”。
+和家人共用一台电脑
+1. 点「同屏多人」，用加减按钮设置 2 到 8 席。首席是真人。其余席位点击「真人」或「电脑」可以切换。
+2. 点昵称输入最多 8 个常用汉字或英文字符，用回车保存。点角色换车手，点换颜色改变代表色。重复选择会交换角色或颜色。
+3. 点「完成设置」。第一次建议选经典环线和默认的「经典家庭」。点击赛制可以选「家庭友好」，所有人都能玩到最后。
+4. 看到交接页就把鼠标或手柄交给对应玩家。下一位点「我准备好了」再开始。若开启拍卖或交易，换人出价或还价时也会提示交接。
+5. 想一个人玩，选「开始游戏」，其余位置默认由电脑补齐。
 
-3D 城市棋盘
-按 C 循环切换电影跟随、自由视角和策略俯视。三种镜头共用一座城市，联机时可以各看各的。旧 2D 偏好自动转为策略俯视。
-左键拖动旋转，右键拖动平移，滚轮缩放。点地块，再点浮出的标签查看详情。
-X 切换跟随与自由镜头，Home 复位。W 依次切换自动昼夜、晴天、夜景、阵雨、飘雪。
-按 F8 或点击画质按钮切换标准与精细。精细档在支持的 D3D11 设备上开启城市四倍多重采样。帧率不稳定时使用标准档。
-方向键左右旋转，上下缩放。回放时左右键仍用于逐步定位。
-3D 界面下方显示行动者、当前操作和可用按钮。空间音效随镜头和行动者位置变化。
+最简单的规则
+轮到自己时点「掷骰子」。停在无主城市可以买下它，也可以放弃。对手停在这里会付租金，自己再次停在这里可以升级，升级后租金变成原来的三倍。
+同一街区有两到三块地。点地块再点标签，查看街区编号和同组城市。集齐整组正常营业的地产后，租金加 25%。抵押的地产暂停收租。
+每人默认有 $15,000，经过起点领 $2,000。机会与命运卡会改变现金、位置或地产。探监没有处罚，被捕休息两回合，停车休息一回合。
+现金不足时可以抵押或出售地产。抵押得到原价的 50%，赎回需要 60%。资产排行按现金、投资与地产出售净额计算。
 
-海湾都市圈
-在 64 格地图穿过四大城区。经典环线、神州高铁和海岛假日也能在经营模式下打开「交通网络」。
-按 Y 查看线路与货单、机场购票、经营权和城区经济。M 是地铁站，A 是机场，P 是港口，W 是仓库。
-遇到岔路先看高亮、预估落点和收支，点击路线或用数字键确认。之后的路段按主路预估，随机事件和租金减免会改变结果。
-地铁通常花 $300 和 1 步，出站继续走。渡轮通常花 $200，用完剩余步数。经过机场后，下次掷骰前可按 Y 购票飞往另一机场，落地后仍能掷骰。每回合最多搭乘一次公共交通。开启交通网络后，原来的快线格不再自动跳转。
-经过港口时选一份货单，交押金后在期限内经过指定仓库即可拿回押金并收取报酬。接单回合不扣期限，超时损失押金。按 P 可跳过接单。
-掷骰前可在交通中心发起一次经营权拍卖。持有期 7 天，每人至多两份。经营者分得业务收益，其他人仍可通行。每三天看一次交通快报，台风会暂停航班与渡轮。
-「编辑地图」支持交换城市、调整支路出口和弯度、移动区内站点、修改起始资金与工资。可复制地图码发给朋友，在相同底图中导入。联机由房主同步。
-旧进度沿用原规则。启用交通的对局写入第 6 版存档，回退版本前请先备份 game.sav。
+五种赛制
+经典赛    最后留下的人获胜。
+欢乐短局  15 轮后比总资产，提前只剩一人时结束。
+财富竞赛  回合结束时检查总资产，目标 $40,000。
+家庭友好  15 轮后比总资产。破产时交回地产、投资等资产，获得 $4,000 继续游戏。
+限时赛    最多 30 轮，比较总资产。
 
-经营模式
-新局默认打开角色特性。开局页可选 AI 轻松、标准或挑战。电脑会根据角色偏好出价和经营，也可能主动发起交易。开局页顶部的按钮可切换到无特性经营模式或原版规则。「编辑地图」可交换城市位置，每条路线单独保存，房主的布局会同步到所有客户端。
-放弃购买无主地时启动密封拍卖。底价为地价的 60%，每人一次，价高者得。同价从下一席按行动顺序优先。
-掷骰前按 T 发交易提案。选择对手和双方地产，正数付给对方，负数向对方收款，也可加一件道具。每回合一次。对方可还价一次，等待发起人确认。
-按 B 进道具商店。遥控骰可定 2 至 12 步，路障截停首位经过的对手。收租时可选折租或免租。
-按 D 改造地产。商场赚营业额，酒店提高租金，银行和工厂每日产生收入。连片经营可提高租金，地标可进一步增加收益。
-每五天更新市况，点棋盘上方的快报查看详情。Tab 显示排行和角色特性。
+开局时自选玩法
+经典家庭默认关闭所有扩展。欢乐派对开启道具和角色能力，城市旅行开启公共交通和分岔，商业大亨开启全部 13 项。在这些基础上可以继续自由调整。依赖其他玩法时，会显示连带变化，请核对后确认。
+只想查一项时点它旁边的问号。游戏中按 F1 查看当前帮助。百科中的每个主题都有操作演示和练习。联机时可阅读，房间时钟继续，演示和练习请先退出房间。
 
-局域网联机
-所有玩家运行相同的 9.0 版本，在可信局域网内按 N 打开房间界面。房主选择 2 至 8 个总席位，可设置最多 8 位的数字房间码。其他玩家可点发现房间或输入房主 IPv4 加入，也可旁观。使用 TCP 28463 直连，UDP 28464 广播发现。等朋友都加入后再开局，空位由 AI 补齐。掉线后由 AI 接手，游戏进程仍在且本局未结束时可以重连原座位。联机选路、接单、竞价、交易回应和租金减免各限 45 秒。房主退出则联机结束。联机不覆盖单机存档。
+扩展玩法速查
+B  趣味道具。掷骰前购买、使用。遥控骰定 2 至 12 步。抵租时可用折租或免租卡。
+Tab  角色能力。打开排行榜了解每位车手的特长。加成自动生效。
+土地拍卖。放弃无主地后按地价的 60% 起拍，出价最高者付款。按 P 弃标。
+T  玩家交易。掷骰前交换地产和现金。正数付给对方，负数向对方收款。对方可还价一次。
+Y  公共交通。每回合限一次。地铁 M 通常 $300 用一步。港口 P 的渡轮通常 $200 用完余步。经过机场 A 后，下回合掷骰前可买票飞往其他机场，落地再掷骰。
+分岔道路。按数字或点路线。预估按之后走主路计算。按 P 走主路。关闭分岔时海湾都市圈仍能走完 64 格。
+S  股票。选股票、股数，再买入或卖出。保留付租需要的现金。
+L  彩票。选三个不同的号码或机选，每七轮开奖。
+D  商业经营。掷骰前选择自己的地产和用途，改造后获得对应收益。
+港口货运。选货单并交押金，限期内经过目标仓库 W 可返还押金并领报酬。过期损失押金，按 P 跳过接单。
+交通经营权。掷骰前按 Y 竞拍七天经营权。至多两份，收入上限为底价四倍。
+城区发展。工厂与同区商场或酒店合作，每天自动供货。按 Y 查看发展等级。
+动态经济。点市况快报查看租金和价格变化。与公共交通一起开启时还有交通事件。
 
-操作
-空格或 Enter 掷骰、继续、确认。按 P 放弃买地，K 使用出狱卡。
-S 股票，A 资产，L 彩票，Tab 排行，H 记录。
-V 看单机回放，退出房间后在主菜单按 J 看联机回放。播放时按空格暂停，拖动进度条或用方向键定位，F 切换倍速，Esc 退出。
-I 切换 AI 简看。F 切换舒缓、常规、快速、单步。联机时由房主控制节奏。
-G 切换中英文，M 切换总静音，F11 切换全屏，Esc 返回或打开设置。
-在设置中点击音量条或加减按钮，分别调整背景音乐和操作、事件音效。
+操作和辅助
+空格或回车掷骰、确认或继续。P 放弃购买或升级。K 用出狱卡。A 资产。H 记录。Tab 排行。
+C 切镜头。左键旋转，右键平移，滚轮缩放，Home 复位。W 切天气，F8 切画质。
+F 切节奏。舒缓适合初次游玩，单步会在关键结果处停下。I 简化电脑的常规操作。
+F1 帮助。F5 循环选择控件。F6 大字。G 中英文。M 静音。F11 全屏。Esc 返回或设置。
+手柄方向键或左摇杆移动焦点，南侧按钮确认，东侧按钮返回。输入昵称需键盘。
+设置中可调音乐、音效、文字和提示。可选语音播报使用本机 Windows 语音，发音取决于已安装的语音包。
+主菜单 B 城市图鉴，左右换模型，Tab 切换车手与建筑。V 单机回放。离开房间后在主菜单按 J 查看联机回放。
 
-源码和更新
-https://github.com/EggFine/Richman
-https://github.com/EggFine/Richman/releases
+局域网
+所有人使用 9.1 版，在可信局域网按 N 建房或加入。房主配置地图、赛制、玩法与席位数，房间码可选。使用 UDP 28464 发现房间，或用房主 IPv4 与 TCP 28463 直连。支持 8 位玩家，另有 8 个观战席。至少两人连入后开局，空位交给电脑。
+房主负责同步、计时和结算。选路、货单、竞价、交易回应和付租选择各限 45 秒。断线后由电脑临时接管，同一进程内可申请重连。房主退出则本局结束。局域网不覆盖本地进度。
+
+存档
+自动存入 %APPDATA%\bEngine\Richman\game.sav。旧局保留旧规则，新局使用第 7 版格式。回退到旧版前请先备份目录。使用 Richman.exe --guest 可跳过进度读写。
 
 English
-Extract the entire archive, keep Assets and Licenses next to Richman.exe, and run the executable.
-At the main menu press B to open the collection. Tab switches drivers and properties. Drag to rotate, W toggles day and night, and the arrows switch models. F8 toggles city quality during play.
-Press G for English. Adjust music and effects separately in Settings, or press M to mute both. Press Space to roll or continue, F to change pace, and Esc to open settings.
-For LAN play use the same build on a trusted network. Press N, host or join by IPv4 on TCP 28463.
-Wait for everyone before starting. AI fills empty seats and takes over disconnected seats.
-Use Find LAN rooms (UDP 28464), enter the optional PIN and join or spectate. Rejoin a disconnected seat in the same game process. The match ends when the host leaves.
-New games use Business mode with seat abilities. Choose original rules in setup to disable it.
-Pass on an unowned property for a sealed auction. Press B for items, T to propose trades, D to redevelop a property, Tab for standings and abilities, and I to speed up routine AI actions.
-Press C to cycle between Follow, Free and Strategy in the same 3D city. Drag to rotate, right-drag to pan, scroll to zoom. Click a property and its label for details. X toggles follow, Home resets the camera and W changes weather.
-Bay Metropolis has 64 spaces. Enable Transport in Business mode to play with transit on the other three boards.
-Press Y for routes, shipments, flights, concessions and districts. Select a route with the mouse or number keys. Each turn allows one public transport ride.
-Metro normally costs $300 and one step. A ferry costs $200 and uses all remaining steps. Pass an airport and book before your next roll. Roll from your destination.
-Pick up freight at a port and pass its target warehouse before the deadline to get your deposit and reward. Press P to decline.
-Bid on seven-day concessions before rolling. Read transport news every three days. Use Edit board to customize city and station positions, branches and starting terms. Import a shared code on the matching board.
-Older saves keep their rules. Transport matches use save format 6. Back up game.sav before downgrading.
-Business mode offers three AI difficulty levels. Opponents can initiate trades and make one cash counteroffer. Use the same 9.0 build on all computers.
-V replays solo progress. J opens the last LAN recording from the menu. Space pauses, arrows step, F changes replay speed, and Esc returns to live play.
+Extract the archive and run Richman.exe. Press G for English. Press F2 at the menu to play the tutorial, or choose Pass & play for 2 to 8 seats sharing one PC. Set humans and AI, choose names, drivers and colors, then start. Pass the controls when prompted.
+Choose Family for the basic game. Roll dice, buy plots and collect rent. Complete a matching set for 25% more rent. Use More to reach enabled features. Choose Together for 15 rounds with rescue funds.
+Open Guide or press F1 for help. Each topic includes a demonstration and practice outside LAN play. Pick 1 or 2, then press Space to confirm. Esc returns without changing your save.
+A opens properties. Tab shows standings. F changes pace. C changes cameras. F6 toggles larger type. In Settings, speech uses the installed Windows voice. Use the D-pad or left stick, south to accept and east to return.
+On a trusted LAN use the same build. Press N to host or join. TCP 28463 handles direct connections and UDP 28464 handles discovery. At least two humans are needed. Remaining seats use AI. Back up your save directory before downgrading.
+
+https://github.com/EggFine/Richman
+https://github.com/EggFine/Richman/releases

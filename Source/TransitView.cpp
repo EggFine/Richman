@@ -43,8 +43,8 @@ void Table::travelAction(Action action, int value) {
         if (route != bayMap) transitEnabled = !transitEnabled;
         break;
     case Travel:
-        if (g.traffic()) {
-            deskTab = value ? 1 : 0;
+        if (g.hasPlan()) {
+            deskTab = !g.on(Module::Transport) ? 3 : value ? 1 : 0;
             deskPage = 0;
             show(Page::TravelDesk);
         }
@@ -64,11 +64,11 @@ void Table::travelAction(Action action, int value) {
 
 void Table::transitLabels() {
     const auto& f = director.frame;
-    if (!g.traffic() && !f.strategic) return;
+    if (!g.on(Module::Transport) && !f.strategic) return;
     const auto project = [&](int node, float distance, float lift) {
         return glm::vec2(f.view.project(plotPoint(node, g.size(), distance) + glm::vec3(0, lift, 0)));
     };
-    be::scene::Labels labels({53, 155, 742, 506});
+    be::scene::Labels labels({53, f.wide ? 108.f : 155.f, f.wide ? 870.f : 742.f, f.wide ? 602.f : 506.f});
     const auto tag = [&](glm::vec2 pos, const std::string& line, float width, Color fill, Color fg,
                          int rows = 1) {
         auto area = labels.place(pos, {width, 23}, rows);
@@ -77,10 +77,10 @@ void Table::transitLabels() {
         text(line, area->x + width * .5f, area->y + 11, 14, fg, .5f, width - 7);
     };
     if (f.strategic) {
-        if (g.traffic()) labels.reserve({149, 633, 584, 31});
+        if (g.on(Module::Transport)) labels.reserve({149, f.wide ? 686.f : 633.f, 584, 31});
         const auto marker = glm::vec2(f.view.project(f.driver + glm::vec3(0, .3f, 0)));
         if (labels.reserve({marker.x - 20, marker.y - 20, 40, 40})) {
-            icon(Dot, marker.x, marker.y, 40, 0, team[g.turn]);
+            icon(Dot, marker.x, marker.y, 40, 0, team[g.color(g.turn)]);
             face(g.turn, marker.x, marker.y - 2, 40);
         }
         if (g.phase == Phase::Junction) {
@@ -97,7 +97,7 @@ void Table::transitLabels() {
             const auto& d = g.deeds[i];
             if (d.owner < 0) continue;
             auto spot = project(i, 7.32f, .29f);
-            tag(spot, cash(g.rent(i)), 56, team[d.owner], white);
+            tag(spot, cash(g.rent(i)), 56, team[g.color(d.owner)], white);
         }
         for (int i = 0; i < g.size(); ++i) {
             if (g.deeds[i].owner >= 0) continue;
@@ -108,8 +108,8 @@ void Table::transitLabels() {
                 icon(symbolFor(g.tiles[i].kind), spot.x, spot.y, 22);
         }
     }
-    if (!g.traffic()) return;
-    if (!f.strategic && f.overview) {
+    if (!g.on(Module::Transport)) return;
+    if (!f.strategic && f.overview && g.on(Module::Districts)) {
         for (int k = 0; k < 4; ++k) {
             const int index = k * (g.size() / 4) + (g.map == bayMap ? 6 : g.size() / 8);
             const auto p = project(index, 6.52f, 1.08f);
@@ -119,13 +119,15 @@ void Table::transitLabels() {
     }
     for (int i = 0; i < g.size(); ++i) {
         const auto hub = g.hub(i);
-        if (hub == Hub::None) continue;
+        if (hub == Hub::None || (hub == Hub::Depot && !g.on(Module::Freight) && !g.on(Module::Licences)) ||
+            (hub == Hub::Exchange && !g.on(Module::Licences)))
+            continue;
         if (!f.strategic && f.overview && (hub == Hub::Depot || hub == Hub::Exchange)) continue;
         const auto p = project(i, 8.98f, .33f);
         if (!labels.reserve({p.x - 12, p.y - 12, 24, 24})) continue;
         const int owner = g.journey.leases[i].owner;
         icon(Dot, p.x, p.y, 24, 0,
-             owner >= 0            ? team[owner]
+             owner >= 0            ? team[g.color(owner)]
              : hub == Hub::Port    ? rgb(0xb34b23)
              : hub == Hub::Metro   ? rgb(0x1549a1)
              : hub == Hub::Airport ? rgb(0x7241ac)
@@ -133,10 +135,12 @@ void Table::transitLabels() {
         text(codes[int(hub)], p.x, p.y, 14, hub == Hub::Metro ? ice : hub == Hub::Port ? gold : white);
     }
     if (f.strategic) {
-        box({144, 635, 603, 35}, 16, rgb(0x0a2944, 226));
-        text(tr("M 地铁     A 机场     P 港口     W 仓库     + 商圈    彩色地块显示租金",
-                "M Metro    A Air    P Port    W Depot    + Shops    Owned plots show rent"),
-             445, 651, 16, white, .5f, 580);
+        box({144, f.wide ? 688.f : 635.f, 603, 35}, 16, rgb(0x0a2944, 226));
+        text(!g.on(Module::Freight) && !g.on(Module::Licences)
+                 ? tr("M 地铁     A 机场     P 港口", "M Metro      A Air      P Port")
+                 : tr("M 地铁     A 机场     P 港口     W 仓库     + 商圈    彩色地块显示租金",
+                      "M Metro    A Air    P Port    W Depot    + Shops    Owned plots show rent"),
+             445, f.wide ? 704.f : 651.f, 16, white, .5f, 580);
     }
 }
 
@@ -204,6 +208,7 @@ void Table::routing() {
     text(control ? tr("点击选项或按数字键", "Click an option or press its number")
                  : tr("等待行动者选择", "Waiting for player"),
          1141, 794, 19, ink);
+    if (g.modern) button({37, 115, 146, 42}, tr("帮助  F1", "Help  F1"), HowTo, ice, true, currentTopic(), 18);
     if (online())
         text(tr("剩余 ", "Time left ") + number(std::max(0, 45 - int(decisionTime))) + " s", 1141, 837, 19, red);
     else if (canStep() && manual())
@@ -214,17 +219,24 @@ void Table::routing() {
          450, 733, 26, ink);
     text(dock ? tr("交货返押金并领取奖励，超时损失押金。每人限一单。",
                    "The bond is returned on delivery and lost on timeout. One order at a time.")
-              : tr("每回合可搭乘一次公共交通。地铁用 1 步，渡轮用完剩余步数。",
-                   "One public ride per turn. Metro costs one step, ferries use all remaining steps."),
+         : !g.on(Module::Transport)
+             ? tr("预览落点和预计收支，按数字键选路。", "Compare landing spots and choose a route.")
+             : tr("每回合可搭乘一次公共交通。地铁用 1 步，渡轮用完剩余步数。",
+                  "One public ride per turn. Metro costs one step, ferries use all remaining steps."),
          450, 787, 18, grey, .5f, 780);
 }
 void Table::travelView() {
-    panel({145, 48, 1110, 804}, tr("交通中心", "Transport"), Car);
+    panel({145, 48, 1110, 804},
+          g.on(Module::Transport) ? tr("交通中心", "Transport") : tr("城区经济", "Districts"), Car);
     const Label tabs[]{
-        {"线路与货单", "Routes"}, {"机场购票", "Flights"}, {"经营权", "Concessions"}, {"城区经济", "Districts"}};
-    for (int i = 0; i < 4; ++i)
-        button({188.f + i * 258, 151, 243, 55}, tabs[i](g.english), DeskTab, deskTab == i ? gold : ice, true, i,
-               19);
+        {"线路", "Routes"}, {"机场购票", "Flights"}, {"经营权", "Concessions"}, {"城区经济", "Districts"}};
+    int slot = 0;
+    for (int i = 0; i < 4; ++i) {
+        if (!g.on(i == 3 ? Module::Districts : i == 2 ? Module::Licences : Module::Transport)) continue;
+        const auto label = i == 0 && g.on(Module::Freight) ? tr("线路与货单", "Routes and orders")
+                                                           : std::string(tabs[i](g.english));
+        button({188.f + slot++ * 258, 151, 243, 55}, label, DeskTab, deskTab == i ? gold : ice, true, i, 19);
+    }
     const auto& p = g.players[self()];
     const auto& net = *g.journey.map;
     if (deskTab == 0) {
@@ -234,8 +246,9 @@ void Table::travelView() {
                                 ? "    " + std::string(districts[(g.day - 1) % 4](g.english))
                                 : "";
         text(std::string(trafficNews[int(event)](g.english)) + region, 218, 269, 23, gold, 0, 687);
-        text(tr("下次变更  ", "Next change  ") + number(3 - (g.day - 1) % 3) + tr(" 天", " d"), 1180, 270, 17,
-             ice, 1);
+        if (g.on(Module::Economy))
+            text(tr("下次变更  ", "Next change  ") + number(3 - (g.day - 1) % 3) + tr(" 天", " d"), 1180, 270, 17,
+                 ice, 1);
         text(alertText[int(g.bulletin())](g.english), 218, 308, 18, white, 0, 956);
         for (int j = 0; j < 4; ++j) {
             const float y = 359.f + j * 76;
@@ -245,15 +258,17 @@ void Table::travelView() {
             text(hubName(port) + "  >  " + hubName(net.link(port, Ride::Boat)), 429, y + 31, 19, ink, 0, 327);
             text(g.sailing(port) ? tr("可开船", "Sailing") : tr("停航", "Closed"), 794, y + 31, 18,
                  g.sailing(port) ? green : red, 0);
-            text(tr("发展等级  ", "District level  ") + number(g.activity(j)), 1183, y + 31, 18, grey, 1);
+            if (g.on(Module::Districts))
+                text(tr("发展等级  ", "District level  ") + number(g.activity(j)), 1183, y + 31, 18, grey, 1);
         }
         const auto& c = p.cargo;
-        text(c.type < 0
-                 ? tr("驶经港口即可选货单，经过指定仓库完成运输。",
-                      "Take an order at a port. Pass its depot to deliver.")
-                 : std::string(freight[c.type].name(g.english)) + "   >   " + hubName(c.goal) + "     " +
-                       number(c.remaining) + tr(" 回合   ", " turns   ") + "+" + cash(freight[c.type].reward),
-             700, 706, 23, ink, .5f, 978);
+        if (g.on(Module::Freight))
+            text(c.type < 0
+                     ? tr("驶经港口即可选货单，经过指定仓库完成运输。",
+                          "Take an order at a port. Pass its depot to deliver.")
+                     : std::string(freight[c.type].name(g.english)) + "   >   " + hubName(c.goal) + "     " +
+                           number(c.remaining) + tr(" 回合   ", " turns   ") + "+" + cash(freight[c.type].reward),
+                 700, 706, 23, ink, .5f, 978);
         text(tr("地铁 $300 用 1 步。渡轮用完剩余步数。部分航线只在奇数日开放。",
                 "Metro $300 for one step. Ferry uses all remaining steps. Some routes run on odd days."),
              700, 776, 18, grey, .5f, 1000);

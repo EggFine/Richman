@@ -212,6 +212,17 @@ int main(int argc, char** argv) try {
     shot(setup, "menu");
     setup.click({220, 405});
     setup.tick(.4f);
+    CHECK(setup.page() == Page::Room);
+    shot(setup, "family-setup");
+    setup.click({1014, 272});
+    shot(setup, "bay-setup");
+    setup.click({796, 182});
+    shot(setup, "modules");
+    CHECK(setup.page() == Page::Switchboard);
+    setup.click({827, 156});
+    shot(setup, "travel-preset");
+    setup.click({1088, 792});
+    setup.tick(.4f);
     shot(setup, "setup");
     setup.click({534, 180});
     setup.tick(.4f);

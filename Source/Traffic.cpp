@@ -132,7 +132,14 @@ bool Game::enableTraffic(RoutePlan plan) {
     return true;
 }
 int Game::forward(int from, int n) const {
-    if (!traffic()) return (from + n + size()) % size();
+    if (!hasPlan()) return (from + n + size()) % size();
+    if (modern && map == bayMap && !on(Module::Branches)) {
+        // Visit every inner street in a single circuit when route choices are off.
+        constexpr int order[]{0, 1, 2, 3, 4, 12, 13, 14, 15, 5, 6, 7, 8, 9, 10, 11};
+        const int rank = int(std::ranges::find(order, from % 16) - order);
+        const int k = (from / 16 * 16 + rank + n % 64 + 64) % 64;
+        return k / 16 * 16 + order[k % 16];
+    }
     if (n < 0) {
         const int side = size() / 4;
         for (; n < 0; ++n) {
@@ -157,7 +164,7 @@ int Game::destination() const {
     return forward(nextSpace(), steps - 1);
 }
 Bulletin Game::bulletin() const {
-    if (!traffic()) return Bulletin::Clear;
+    if (!on(Module::Transport) || !on(Module::Economy)) return Bulletin::Clear;
     return Bulletin(((day - 1) / 3) % 7);
 }
 bool Game::works(int node) const {
@@ -179,7 +186,7 @@ std::vector<Option> Game::options() const {
         for (int j = 0; j < n; ++j) {
             opt.path.push_back(node);
             if (!node && (j > 0 || type == Ride::Road || type == Ride::Branch))
-                opt.known += (traffic() ? journey.map->plan.payday : salary) + (skill(2) ? 400 : 0);
+                opt.known += (hasPlan() ? journey.map->plan.payday : salary) + (skill(2) ? 400 : 0);
             if (current().cargo.goal == node && current().cargo.type >= 0)
                 opt.known += freight[current().cargo.type].reward + freight[current().cargo.type].bond;
             if (barriers[node] >= 0 && barriers[node] != turn) break;
@@ -198,8 +205,8 @@ std::vector<Option> Game::options() const {
     add(Ride::Road, forward(node), 0);
     if (!traffic()) return choices;
     const auto& net = *journey.map;
-    if (!works(node)) add(Ride::Branch, net.branch(node), 0);
-    if (!journey.used || journey.next >= 0) {
+    if (on(Module::Branches) && !works(node)) add(Ride::Branch, net.branch(node), 0);
+    if (on(Module::Transport) && (!journey.used || journey.next >= 0)) {
         if (hub(node) == Hub::Metro) {
             add(Ride::Metro, net.link(node, Ride::Metro), 300);
             if (bulletin() == Bulletin::Line) {
@@ -272,7 +279,7 @@ void Game::routeAI() {
 }
 int Game::fare(int to) const {
     const int gate = current().boarding;
-    if (!traffic() || gate < 0 || to < 0 || to >= size() || to == gate || hub(to) != Hub::Airport ||
+    if (!on(Module::Transport) || gate < 0 || to < 0 || to >= size() || to == gate || hub(to) != Hub::Airport ||
         journey.used || current().prison || current().rest || bulletin() == Bulletin::Storm)
         return -1;
     const int cost = to == journey.map->link(gate, Ride::Flight) ? 1200 : 2500;
@@ -313,7 +320,7 @@ bool Game::dispatchAI() {
     return to >= 0 && fly(to);
 }
 void Game::passHub() {
-    if (!traffic()) return;
+    if (!on(Module::Transport)) return;
     auto& p = players[turn];
     const int node = position();
     const auto& net = *journey.map;
@@ -327,18 +334,19 @@ void Game::passHub() {
         volume = std::min(volume + 3, 99);
     }
     if (hub(node) == Hub::Exchange) commission(node, 80 + 15 * activity(net.region(node)));
-    if (hub(node) == Hub::Airport) {
+    if (on(Module::Transport) && hub(node) == Hub::Airport) {
         p.boarding = node;
         record(Event::TicketIssued, node);
     }
-    if (hub(node) == Hub::Port && !journey.offered && p.cargo.type < 0 && p.cash >= 200) {
+    if (on(Module::Freight) && hub(node) == Hub::Port && !journey.offered && p.cargo.type < 0 && p.cash >= 200) {
         phase = Phase::Dock;
         journey.offered = true;
         ++decision;
     }
 }
 bool Game::loadCargo(int kind) {
-    if (phase != Phase::Dock || kind < -1 || kind >= int(std::size(freight))) return false;
+    if (!on(Module::Freight) || phase != Phase::Dock || kind < -1 || kind >= int(std::size(freight)))
+        return false;
     if (kind >= 0) {
         auto& p = players[turn];
         const auto& delivery = freight[kind];
@@ -380,8 +388,8 @@ Money Game::quote(int id) const {
     }
 }
 bool Game::eligible(int id) const {
-    if (phase != Phase::Ready || journey.tendered || current().bot || current().out || !quote(id) ||
-        current().cash < quote(id) || journey.leases[id].owner >= 0)
+    if (!on(Module::Licences) || phase != Phase::Ready || journey.tendered || current().bot || current().out ||
+        !quote(id) || current().cash < quote(id) || journey.leases[id].owner >= 0)
         return false;
     return std::ranges::count(journey.leases, turn, &Lease::owner) < 2;
 }
@@ -406,11 +414,11 @@ void Game::commission(int id, Money amount) {
     log.back().player = l.owner;
 }
 int Game::activity(int region) const {
-    return std::min(journey.volume[region] / 4, 3);
+    return on(Module::Districts) ? std::min(journey.volume[region] / 4, 3) : 0;
 }
 void Game::trafficDay(Bulletin closing) {
-    if (!traffic()) return;
-    if ((day - 1) % 3 == 0) {
+    if (!hasPlan()) return;
+    if (on(Module::Transport) && on(Module::Economy) && (day - 1) % 3 == 0) {
         record(Event::TransitNews, int(bulletin()));
         if (bulletin() == Bulletin::Storm)
             for (auto& p : players)
@@ -421,29 +429,30 @@ void Game::trafficDay(Bulletin closing) {
                 }
     }
     // Local factories supply commercial districts; deliveries raise their capacity.
-    for (int region = 0; region < 4; ++region) {
-        const int start = region * size() / 4;
-        int factories = 0, shops = 0;
-        for (int j = start; j < start + size() / 4; ++j) {
-            const auto& d = deeds[j];
-            if (d.owner < 0 || d.mortgaged || d.closed) continue;
-            factories += d.use == Use::Factory;
-            shops += d.use == Use::Hotel || d.use == Use::Shop;
-        }
-        if (factories && shops) {
-            auto& total = journey.volume[region];
-            total = std::min(total + 1, 99);
+    if (on(Module::Districts))
+        for (int region = 0; region < 4; ++region) {
+            const int start = region * size() / 4;
+            int factories = 0, shops = 0;
             for (int j = start; j < start + size() / 4; ++j) {
                 const auto& d = deeds[j];
-                if (d.owner < 0 || d.mortgaged || d.closed || d.use != Use::Factory) continue;
-                const Money profit = 50 * std::min(shops, 3) + 25 * activity(region);
-                players[d.owner].cash += profit;
-                record(Event::Income, j, profit);
-                log.back().player = d.owner;
+                if (d.owner < 0 || d.mortgaged || d.closed) continue;
+                factories += d.use == Use::Factory;
+                shops += d.use == Use::Hotel || d.use == Use::Shop;
             }
-            commission(journey.map->depots[region], 50);
+            if (factories && shops) {
+                auto& total = journey.volume[region];
+                total = std::min(total + 1, 99);
+                for (int j = start; j < start + size() / 4; ++j) {
+                    const auto& d = deeds[j];
+                    if (d.owner < 0 || d.mortgaged || d.closed || d.use != Use::Factory) continue;
+                    const Money profit = 50 * std::min(shops, 3) + 25 * activity(region);
+                    players[d.owner].cash += profit;
+                    record(Event::Income, j, profit);
+                    log.back().player = d.owner;
+                }
+                commission(journey.map->depots[region], 50);
+            }
         }
-    }
     for (int i = 0; i < size(); ++i) {
         auto& l = journey.leases[i];
         if (l.owner < 0) continue;
@@ -455,7 +464,7 @@ void Game::trafficDay(Bulletin closing) {
     }
 }
 bool Game::validTraffic() const {
-    if (!advanced || !traffic()) return false;
+    if (!advanced || !hasPlan()) return false;
     const auto& trip = journey;
     const auto at = [&](int i, Hub h) { return i >= 0 && i < size() && hub(i) == h; };
     for (int i = 0; i < count(); ++i) {

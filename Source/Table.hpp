@@ -4,7 +4,9 @@
 #include "Animation/Timeline.hpp"
 #include "Core/Replay.hpp"
 #include "Network/Channel.hpp"
-#include "UI/Controls.hpp"
+#include "UI/Guide.hpp"
+#include "Platform/Gamepad.hpp"
+#include "Lesson.hpp"
 #include "Models.hpp"
 #include "Sound.hpp"
 #include "Platform/Paths.hpp"
@@ -86,7 +88,15 @@ enum class Page {
     Editor,
     Bulletin,
     Collection,
-    TravelDesk
+    TravelDesk,
+    Switchboard,
+    Roster,
+    PassPad,
+    Handbook,
+    Exercise,
+    Shelf,
+    Confirmation,
+    GoalSelect
 };
 enum class Action {
     Home,
@@ -206,7 +216,34 @@ enum class Action {
     PasteMap,
     ChangeCash,
     ChangeSalary,
-    EditRoutes
+    EditRoutes,
+    Couch,
+    Loadout,
+    SetGoal,
+    ChoosePreset,
+    ToggleModule,
+    ApplyModules,
+    Roster,
+    ChangeSeat,
+    ChangeFace,
+    ChangeColor,
+    ChangeName,
+    FinishName,
+    TakeSeat,
+    Shelf,
+    HowTo,
+    Chapter,
+    Learn,
+    Demonstrate,
+    TryStep,
+    PauseDemo,
+    ReplayDemo,
+    EndDemo,
+    PickLesson,
+    TextScale,
+    Narrate,
+    Browse,
+    Tips
 };
 struct Button {
     Action action;
@@ -236,7 +273,14 @@ class Table {
         return {q.x, q.y};
     }
     int camera() const { return director.strategy ? 2 : director.follow ? 0 : 1; }
+    void navigate(be::Navigation);
+    bool acceptsName() const { return page() == Page::Roster && nameEntry >= 0; }
+    void enterText(std::string_view);
+    int inputRound() const { return controllerEpoch; }
+    std::string readAloud();
+    bool largePrint() const { return largeText; }
     void pointer(Point at) {
+        if (at.x >= 0) buttons.blur();
         mouse = at;
         if (atTitle && at.x >= 0) choice = -1;
     }
@@ -260,11 +304,48 @@ class Table {
     std::string address, ip;
     bool online() const { return lan.status() == Lan::Status::Playing; }
     int self() const {
-        return online() ? lan.seat() : replaying() && replayLan && replaySeat >= 0 ? replaySeat : 0;
+        return online()                                      ? lan.seat()
+               : replaying() && replayLan && replaySeat >= 0 ? replaySeat
+               : replaying()                                 ? 0
+                                                             : g.localSeat();
     }
     bool mine() const {
         return !replaying() && !observer() && self() == g.turn && !g.current().out && !g.current().bot;
     }
+    Family settings;
+    std::array<bool, maxPlayers> computer{false, true, true, true, true, true, true, true};
+    bool couch{}, largeText{}, narrator{}, firstTips = true, fullGuide{}, familySetup{};
+    int nameEntry = -1, controllerEpoch{}, activeTopic = -1, returnTopic = -1;
+    std::string editingName, speech;
+    Flags suggested{}, seenTips{};
+    Page returnPage = Page::Menu, lessonReturn = Page::Help;
+    std::optional<Lesson> lesson;
+    CityDirector lessonDirector;
+    void familyView();
+    void familyAction(Action, int);
+    void rosterView();
+    void switchesView();
+    void familySide();
+    void transfer();
+    void seatPanel();
+    void quickShelf();
+    void article();
+    void catalog();
+    void openArticle(int);
+    void startLesson(int, bool);
+    void lessonTick(float);
+    void lessonView();
+    void focusBorder();
+    bool familyKey(SDL_Keycode);
+    void enterSetup();
+    void helpBack();
+    void restoreSetup();
+    void accessPrefs(bool);
+    bool gate(Action) const;
+    void announce();
+    void customGoal();
+    int currentTopic() const;
+    void helpButton(float, float);
     bool menuLoaded{}, atTitle{}, resumable = true, stopping{}, fromTitle{}, lanMenu{}, helpFromMenu{},
                                   resetFromRoom{};
     int choice{};

@@ -15,6 +15,7 @@ bool Game::setLayout(std::span<const int> slots) {
     }
     layout = std::vector<int>(slots.begin(), slots.end());
     for (int i = 0; i < size(); ++i) tiles[i] = source[layout[i]];
+    adaptTiles();
     return true;
 }
 int AuctionState::answered() const {
@@ -116,7 +117,8 @@ bool Game::settleAuction() {
 }
 
 bool Game::validDeal(const Proposal& t) const {
-    if (!advanced || t.peer < 0 || t.peer >= count() || t.peer == turn || players[t.peer].out || current().out)
+    if (!on(Module::Trading) || (t.item && !on(Module::Items)) || t.peer < 0 || t.peer >= count() ||
+        t.peer == turn || players[t.peer].out || current().out)
         return false;
     const auto transferable = [&](int i, int seat) {
         return i == -1 || (city(i) && deeds[i].owner == seat && !deeds[i].mortgaged && !deeds[i].closed);
@@ -144,7 +146,7 @@ bool Game::propose(Proposal exchange) {
 }
 
 bool Game::seekDeal() {
-    if (!advanced || !current().bot || offered || !difficulty || day < 3 ||
+    if (!on(Module::Trading) || !current().bot || offered || !difficulty || day < 3 ||
         current().cash < riskReserve(turn) + 1200)
         return false;
     if ((day + turn) % (difficulty == 2 ? 3 : 5) != 0) return false;
@@ -258,7 +260,7 @@ int Game::priceToBuild(int i) const {
 }
 
 bool Game::shop(int item) {
-    if (!advanced || phase != Phase::Ready || item < 0 || item >= itemCount || current().out ||
+    if (!on(Module::Items) || phase != Phase::Ready || item < 0 || item >= itemCount || current().out ||
         current().stock(Item(item)) >= 9 || current().cash < priceOf(item))
         return false;
     const int price = priceOf(item);
@@ -269,8 +271,8 @@ bool Game::shop(int item) {
 }
 
 bool Game::use(int index, int arg) {
-    if (!advanced || phase != Phase::Ready || index < 0 || index >= itemCount || !current().stock(Item(index)) ||
-        usedItem)
+    if (!on(Module::Items) || phase != Phase::Ready || index < 0 || index >= itemCount ||
+        !current().stock(Item(index)) || usedItem)
         return false;
     const Item item = Item(index);
     auto& p = players[turn];
@@ -346,15 +348,16 @@ bool Game::defend(int seat, int option) {
 
 bool Game::district(int i, int owner) const {
     if (owner < 0 || !city(i) || deeds[i].mortgaged || deeds[i].closed) return false;
+    if (modern) return groupSize(i) > 1 && !missing(i, owner);
     const int side = size() / 4, first = i / side * side;
     for (int j = first; j < first + side; ++j)
         if (i != j && deeds[j].owner == owner && !deeds[j].mortgaged && !deeds[j].closed) return true;
     return false;
 }
 bool Game::develop(int i, int type) {
-    if (!advanced || phase != Phase::Ready || !city(i) || deeds[i].owner != turn || deeds[i].mortgaged ||
-        deeds[i].closed || zoned || type < 0 || type >= int(developments.size()) || type == int(deeds[i].use) ||
-        current().cash < developments[type].cost)
+    if (!on(Module::Development) || phase != Phase::Ready || !city(i) || deeds[i].owner != turn ||
+        deeds[i].mortgaged || deeds[i].closed || zoned || type < 0 || type >= int(developments.size()) ||
+        type == int(deeds[i].use) || current().cash < developments[type].cost)
         return false;
     deeds[i].use = Use(type);
     zoned = true;
@@ -363,14 +366,26 @@ bool Game::develop(int i, int type) {
     return true;
 }
 void Game::salaryPayment() {
-    const auto money = (traffic() ? journey.map->plan.payday : salary) + (skill(2) ? 400 : 0);
+    const auto money = (hasPlan() ? journey.map->plan.payday : salary) + (skill(2) ? 400 : 0);
     players[turn].cash += money;
     record(Event::Salary, 0, money);
 }
+bool Game::newsApplies(int id) const {
+    if (!modern) return true;
+    switch (id) {
+    case 1: return on(Module::Transport);
+    case 2: return on(Module::Development);
+    case 4: return on(Module::Stocks);
+    case 5: return on(Module::Stocks) || on(Module::Development) || map == 2;
+    default: return true;
+    }
+}
 void Game::economy() {
-    if ((day - 1) % 5 == 0) {
+    if (on(Module::Economy) && (day - 1) % 5 == 0) {
+        const auto prior = news;
         news = (news + 1 + pick(4)) % 6;
-        if (news == 4 || news == 5) {
+        for (int i = 0; i < 6 && (!newsApplies(news) || news == prior); ++i) news = (news + 1) % 6;
+        if (on(Module::Stocks) && (news == 4 || news == 5)) {
             for (int i = 0; i < stocks; ++i) {
                 auto& p = market[i].history.back();
                 p = std::clamp(p * (news == 4 ? 80 : i == 10 ? 130 : 96) / 100, 10, maxQuote);
@@ -380,10 +395,10 @@ void Game::economy() {
     }
     for (int seat = 0; seat < count(); ++seat) {
         if (players[seat].out) continue;
-        Money income = skills && seat == 1 ? std::min<Money>(400, investments(seat) / 20) : 0;
+        Money income = skills && actor(seat) == 1 ? std::min<Money>(400, investments(seat) / 20) : 0;
         for (const auto& d : deeds)
             if (d.owner == seat && !d.mortgaged && !d.closed) {
-                if (d.use == Use::Bank) income += skills && seat == 5 ? 200 : 100;
+                if (d.use == Use::Bank) income += skills && actor(seat) == 5 ? 200 : 100;
                 if (d.use == Use::Factory) income += std::clamp(market[7].price() * 8, 40, 400);
             }
         if (income) {
@@ -397,51 +412,57 @@ void Game::botTools() {
     if (!advanced) return;
     const Money floor = riskReserve(turn);
     const auto spare = [&](int cost) { return current().cash >= floor + cost; };
-    if (turn == 6 && spare(1300) && current().tickets.size() < 3) ticket({1 + pick(3), 4 + pick(3), 7 + pick(4)});
-    if (spare(2600) && !current().shields && pick(turn == 5 ? 2 : 5) == 0) shop(int(Item::Shield));
-    if (spare(1500) && !current().stock(Item::Discount) && pick(4) == 0) shop(int(Item::Discount));
-    if (difficulty > 0 && turn == 3 && spare(1300) && !usedItem) {
-        int ahead = 0;
-        for (int i = 1; i <= 12; ++i)
-            if (barriers[forward(position(), i)] < 0 && deeds[forward(position(), i)].owner == turn) ahead = i;
-        if (ahead && (current().stock(Item::Barrier) || shop(int(Item::Barrier)))) use(int(Item::Barrier), ahead);
-        if (!usedItem)
-            for (int i = 1; i <= 12; ++i) {
-                const auto id = forward(position(), i);
-                if (deeds[id].owner >= 0 && deeds[id].owner != turn && rent(id) > 900) {
-                    if (current().stock(Item::Seal) || shop(int(Item::Seal))) use(int(Item::Seal), id);
+    if (on(Module::Lottery) && turn == 6 && spare(1300) && current().tickets.size() < 3)
+        ticket({1 + pick(3), 4 + pick(3), 7 + pick(4)});
+    if (on(Module::Items)) {
+        if (spare(2600) && !current().shields && pick(turn == 5 ? 2 : 5) == 0) shop(int(Item::Shield));
+        if (spare(1500) && !current().stock(Item::Discount) && pick(4) == 0) shop(int(Item::Discount));
+        if (difficulty > 0 && turn == 3 && spare(1300) && !usedItem) {
+            int ahead = 0;
+            for (int i = 1; i <= 12; ++i)
+                if (barriers[forward(position(), i)] < 0 && deeds[forward(position(), i)].owner == turn)
+                    ahead = i;
+            if (ahead && (current().stock(Item::Barrier) || shop(int(Item::Barrier))))
+                use(int(Item::Barrier), ahead);
+            if (!usedItem)
+                for (int i = 1; i <= 12; ++i) {
+                    const auto id = forward(position(), i);
+                    if (deeds[id].owner >= 0 && deeds[id].owner != turn && rent(id) > 900) {
+                        if (current().stock(Item::Seal) || shop(int(Item::Seal))) use(int(Item::Seal), id);
+                        break;
+                    }
+                }
+        }
+        if (difficulty == 2 && turn == 7 && spare(5000) && !usedItem) {
+            for (int i = 0; i < size(); ++i) {
+                const auto& d = deeds[i];
+                if (d.owner >= 0 && d.owner != turn && district(i, turn) && !d.mortgaged && !d.closed &&
+                    spare(priceOf(int(Item::Takeover)) + tiles[i].price * (d.level + 1) * 3 / 2)) {
+                    if (current().stock(Item::Takeover) || shop(int(Item::Takeover))) use(int(Item::Takeover), i);
                     break;
                 }
             }
-    }
-    if (difficulty == 2 && turn == 7 && spare(5000) && !usedItem) {
-        for (int i = 0; i < size(); ++i) {
-            const auto& d = deeds[i];
-            if (d.owner >= 0 && d.owner != turn && district(i, turn) && !d.mortgaged && !d.closed &&
-                spare(priceOf(int(Item::Takeover)) + tiles[i].price * (d.level + 1) * 3 / 2)) {
-                if (current().stock(Item::Takeover) || shop(int(Item::Takeover))) use(int(Item::Takeover), i);
-                break;
+        }
+        if (!usedItem && !current().prison && !current().rest && spare(2500) &&
+            pick(difficulty == 2 ? 3 : 6) == 0) {
+            int best = 0;
+            Money score = 0;
+            for (int n = 2; n <= 12; ++n) {
+                const int i = forward(position(), n);
+                if (!city(i) || !spare(priceToBuild(i) + priceOf(0))) continue;
+                const auto& d = deeds[i];
+                const Money benefit = d.owner == turn && d.upgradable() ? rent(i) * (turn == 4 ? 6 : 2)
+                                      : d.owner < 0 ? tiles[i].rent * (district(i, turn) ? 4 : 1)
+                                                    : 0;
+                if (benefit > score) {
+                    score = benefit;
+                    best = n;
+                }
             }
+            if (best && (current().stock(Item::Dice) || shop(int(Item::Dice)))) use(int(Item::Dice), best);
         }
     }
-    if (!usedItem && !current().prison && !current().rest && spare(2500) && pick(difficulty == 2 ? 3 : 6) == 0) {
-        int best = 0;
-        Money score = 0;
-        for (int n = 2; n <= 12; ++n) {
-            const int i = forward(position(), n);
-            if (!city(i) || !spare(priceToBuild(i) + priceOf(0))) continue;
-            const auto& d = deeds[i];
-            const Money benefit = d.owner == turn && d.upgradable() ? rent(i) * (turn == 4 ? 6 : 2)
-                                  : d.owner < 0                     ? tiles[i].rent * (district(i, turn) ? 4 : 1)
-                                                                    : 0;
-            if (benefit > score) {
-                score = benefit;
-                best = n;
-            }
-        }
-        if (best && (current().stock(Item::Dice) || shop(int(Item::Dice)))) use(int(Item::Dice), best);
-    }
-    if (spare(2700) && pick(difficulty == 2 ? 2 : 3) == 0) {
+    if (on(Module::Development) && spare(2700) && pick(difficulty == 2 ? 2 : 3) == 0) {
         constexpr Use favorite[]{Use::Shop,  Use::Factory, Use::Landmark, Use::Shop,
                                  Use::Hotel, Use::Bank,    Use::Hotel,    Use::Landmark};
         for (int i = 0; i < size(); ++i)

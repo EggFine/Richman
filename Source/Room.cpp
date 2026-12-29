@@ -1,12 +1,18 @@
 #include "Table.hpp"
 #include <algorithm>
+#include <bit>
 
 namespace rich {
 using enum Action;
 
 std::string Table::name(int i) const {
+    if (g.modern && !online() && !(replaying() && replayLan)) {
+        const auto& nick = g.rules.styles[i].nickname;
+        if (!nick.empty()) return nick;
+        if (g.hotSeat() && !g.players[i].bot) return tr("玩家 ", "Player ") + number(i + 1);
+    }
     if (!observer() && i == self()) return tr("你", "You");
-    if (g.players[i].bot) return std::string(actors[i](g.english));
+    if (g.players[i].bot) return std::string(actors[g.actor(i)](g.english));
     return tr("玩家 ", "Player ") + number(i + 1);
 }
 
@@ -47,7 +53,7 @@ void Table::discovery(float seconds) {
         if (!beacon) beacon = std::make_unique<be::net::Beacon>();
         announcement -= seconds;
         if (announcement <= 0) {
-            beacon->announce(gamePort + 1, "RICHMAN/90");
+            beacon->announce(gamePort + 1, "RICHMAN/91");
             announcement = 1;
         }
         return;
@@ -65,7 +71,7 @@ void Table::discovery(float seconds) {
     for (int j = 0; j < 10; ++j) {
         auto a = beacon->receive();
         if (!a) break;
-        if (a->message == "RICHMAN/90" && rooms.size() < 32 &&
+        if (a->message == "RICHMAN/91" && rooms.size() < 32 &&
             std::ranges::find(rooms, a->address) == rooms.end())
             rooms.push_back(a->address);
     }
@@ -116,9 +122,7 @@ void Table::roomAction(Action action, int value) {
     case Rooms:
         pinEntry = false;
         editing = false;
-        selectMap(atTitle && !resumable ? bayMap : g.map);
-        seats = g.count();
-        sprint = g.race;
+        if (idle) enterSetup();
         show(Page::Room);
         break;
     case Route:
@@ -128,7 +132,10 @@ void Table::roomAction(Action action, int value) {
         if (idle) seats = std::clamp(seats + value, 2, maxPlayers);
         break;
     case Race:
-        if (idle) sprint = !sprint;
+        if (idle) {
+            settings.goal = Goal((int(settings.goal) + 1) % int(std::size(goals)));
+            sprint = settings.goal != Goal::Classic;
+        }
         break;
     case Local:
         if (idle) {
@@ -144,7 +151,8 @@ void Table::roomAction(Action action, int value) {
         if (idle && lan.host(route, seats, sprint, preferredPort, mode > 0, mode == 2, pin, challenge)) {
             address = Lan::address();
             lan.layout(blueprint);
-            if (transitEnabled && mode > 0) lan.transport(routePlan);
+            lan.configure(settings);
+            lan.transport(routePlan);
         }
         break;
     case Join:
@@ -218,20 +226,17 @@ void Table::roomKey(SDL_Keycode k) {
 void Table::roomView() {
     const bool idle = lan.status() == Lan::Status::Offline;
     const bool single = atTitle && !lanMenu && idle;
-    panel({232, 64, 936, single ? 650.f : 785.f},
-          atTitle ? (single ? tr("单人游戏", "Single player") : tr("局域网联机", "LAN game"))
+    panel({232, 64, 936, single ? 733.f : 785.f},
+          atTitle ? (single ? tr("本地游戏", "Local game") : tr("局域网联机", "LAN game"))
                   : tr("地图与局域网", "Game room"),
           House);
     if (idle) {
         text(tr("选择地图", "Map"), 281, 183, 21, grey, 0);
         button({460, 159, 205, 41}, tr("编辑地图", "Edit board"), EditBoard, white, true, 0, 17);
         const Label levels[]{{"AI 轻松", "Easy AI"}, {"AI 标准", "Normal AI"}, {"AI 挑战", "Expert AI"}};
-        button({971, 159, 147, 41}, levels[challenge](g.english), Difficulty, ice, mode != 0, 0, 17);
-        button({681, 159, 278, 41},
-               mode == 2   ? tr("经营模式 + 角色特性", "Business + abilities")
-               : mode == 1 ? tr("经营模式    无特性", "Business without abilities")
-                           : tr("原版规则    无拍卖和道具", "Original rules"),
-               RulesMode, mode ? gold : ice, true, 0, 18);
+        button({971, 159, 147, 41}, levels[challenge](g.english), Difficulty, ice, true, 0, 17);
+        button({681, 159, 278, 41}, tr("玩法  ", "Rules  ") + std::string(playsets[settings.preset()](g.english)),
+               Loadout, gold, true, 0, 18);
         for (int i = 0; i < 4; ++i) {
             const float x = 274.f + 216 * i;
             Rect b{x, 216, 200, 132};
@@ -246,26 +251,34 @@ void Table::roomView() {
             text(routes[i](g.english), x + 87, 258, 19, ink, 0, 106);
             text(number(Money(maps[i].size())) + tr(" 格", " spaces"), x + 87, 299, 17, grey, 0, 103);
         }
-        const Label descriptions[]{
-            {"经典城市、机会与命运", "Classic cities and cards"},
-            {"高铁环城，银行发放利息", "Railways and bank interest"},
-            {"海岸度假区与奖池", "Coastal resorts and jackpots"},
-            {"四大城区，六站三机场四港口", "4 districts, 6 metro stops, 3 airports, 4 ports"}};
+        const Label descriptions[]{{"经典城市、机会与命运", "Classic cities and cards"},
+                                   {"高铁环城，银行发放利息", "Railways and bank interest"},
+                                   {"海岸度假区与奖池", "Coastal resorts and jackpots"},
+                                   {"四大城区，海景与内街", "Four districts and waterfront streets"}};
         text(descriptions[route](g.english), 281, 388, 19, grey, 0, 522);
-        button({823, 365, 294, 44},
-               mode && transitEnabled ? tr("交通网络  开", "Transport  ON")
-                                      : tr("交通网络  关", "Transport  OFF"),
-               TrackEdit, transitEnabled && mode ? green : ice, route != bayMap && mode, 0, 17);
+        if (single) {
+            int humans = int(std::count(computer.begin(), computer.begin() + seats, false));
+            button({811, 363, 309, 49},
+                   tr("同屏玩家  ", "Local seats  ") + number(humans) + tr(" 人   编辑", "   Edit"), Roster,
+                   humans > 1 ? gold : ice, true, 0, 18);
+        } else
+            button({811, 363, 309, 49}, tr("可选玩法  ", "Extras  ") + number(std::popcount(settings.flags)),
+                   Loadout, ice, true, 0, 18);
         text(tr("总席位", "Seats"), 282, 459, 21, ink, 0);
         button({389, 435, 62, 48}, "-", Seats, ice, seats > 2, -1);
         text(number(seats), 502, 456, 29);
         button({553, 435, 62, 48}, "+", Seats, ice, seats < 8, 1);
+        const int id = int(settings.goal);
         button({654, 435, 467, 48},
-               sprint ? tr("限时赛   30 天比总资产", "Sprint   Net worth after 30 days")
-                      : tr("经典赛   最后幸存者获胜", "Classic   Last player standing"),
-               Race, white, true, 0, 19);
+               std::string(goals[id](g.english)) + "   " + std::string(endings[id](g.english)), SetGoal, white,
+               true, 0, 18);
         if (single) {
+            button({269, 527, 197, 65}, tr("玩家设置", "Players"), Roster, ice);
             button({484, 527, 432, 65}, tr("开始游戏", "Start game"), Local, gold);
+            button({935, 527, 197, 65}, tr("自选玩法", "Customize"), Loadout, ice);
+            text(tr("想和家人一起玩？在玩家设置中把电脑改为真人，轮流操作。",
+                    "Use Players to replace AI seats with people on this device."),
+                 700, 724, 19, grey, .5f, 845);
             button({484, 617, 432, 48},
                    initialCamera == 0   ? tr("电影跟随", "Follow camera")
                    : initialCamera == 1 ? tr("自由视角", "Free camera")

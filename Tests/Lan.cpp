@@ -169,6 +169,10 @@ void run(int role, unsigned short port) {
     std::array<Station, 7> guests;
     if (role != 2) {
         CHECK(host.net.host(bayMap, 8, true, port, true, true));
+        Family rules;
+        rules.flags = Switches::all;
+        rules.goal = Goal::Short;
+        host.net.configure(rules);
         RoutePlan plan = RoutePlan::standard(64);
         plan.exits[1] = 8;
         plan.startCash = 20000;
@@ -196,6 +200,7 @@ void run(int role, unsigned short port) {
         std::this_thread::sleep_for(3ms);
     }
     CHECK(host.game.count() == 8 && host.game.turn == 0 && host.game.day == 2);
+    CHECK(host.game.modern && host.game.limit() == 15 && host.game.rules.flags == Switches::all);
     CHECK(host.game.traffic() && host.game.hub(4) == Hub::Airport && host.game.journey.map->plan.exits[1] == 8);
     if (role) {
         std::cout << "seat " << host.net.seat() << " day 2\n" << host.game.save(true) << std::flush;

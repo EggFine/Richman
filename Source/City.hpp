@@ -16,7 +16,7 @@ struct CityFrame {
     Conditions conditions{};
     glm::vec3 driver{};
     int preview{};
-    bool subterranean{}, strategic{};
+    bool subterranean{}, strategic{}, wide{};
     float heading{};
     bool overview{}, moving{}, paused{}, upgrade{}, highQuality = true;
 };

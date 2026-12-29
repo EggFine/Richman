@@ -55,6 +55,7 @@ class Lan {
     bool start(Game&, std::uint32_t seed);
     void leave();
     void transport(RoutePlan);
+    void configure(const Family&);
     void layout(const std::vector<int>&);
     bool poll(Game&); // True for an accepted command, a new snapshot or a change in player control.
     bool sendOrder(Game&, Order);

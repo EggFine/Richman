@@ -661,18 +661,27 @@ void Models::city(be::Renderer2D& r, const Game& g, const CityFrame& f) {
             const auto& d = g.deeds[i];
             const auto pos = plotPoint(i, g.size());
             const auto heading = plotAngle(i, g.size());
-            const auto shade = d.owner < 0 ? pigment(g.city(i) ? 0xffedcb : 0x75dcee) : pigment(colors[d.owner]);
+            const auto shade =
+                d.owner < 0 ? pigment(g.city(i) ? 0xffedcb : 0x75dcee) : pigment(colors[g.color(d.owner)]);
             const auto lane = plotPoint(i, g.size(), 5.92f);
             const int ahead = (i + g.size() - g.position()) % g.size();
             const bool trail = aheadNodes[i];
             place(lot, pos, pad, heading, trail ? pigment(0xffc236) : shade);
+            if (g.modern && g.city(i)) {
+                const auto hue = pigment(colors[g.setId(i) % 8]);
+                const auto stripe =
+                    glm::scale(pose(plotPoint(i, g.size(), 7.96f) + vec3(0, .129f, 0), heading, pad),
+                               vec3(.88f, .29f, .144f));
+                stage.add(&lot, stripe, 0, hue);
+            }
             if (trail) {
                 place(marker, lane + vec3(0, .086f, 0), .414f + .061f * std::sin(6 * clock - ahead), 0,
                       vec3(2, 1.1f, .03f));
             }
             if (g.barriers[i] >= 0) place(roadBlock, lane, 1, heading);
             if (f.strategic) {
-                if (d.owner >= 0) place(flag, pos + vec3(-.48f, .15f, 0), .52f, 0, pigment(colors[d.owner]));
+                if (d.owner >= 0)
+                    place(flag, pos + vec3(-.48f, .15f, 0), .52f, 0, pigment(colors[g.color(d.owner)]));
                 continue;
             }
             if (!g.city(i)) {
@@ -685,7 +694,8 @@ void Models::city(be::Renderer2D& r, const Game& g, const CityFrame& f) {
             const float elevation = std::max(.74f, 1.f - .052f * d.level);
             const auto site = glm::scale(pose(pos + vec3(0, .139f, 0), heading, height), vec3(1, elevation, 1));
             const auto roof = pos + vec3(0, .14f + height * elevation * (.66f + .36f * d.level), 0);
-            harbor.lot(stage, site, d.use, d.level, t, night, active ? vec3(1) : vec3(.42f), t < 1 && f.upgrade);
+            harbor.lot(stage, site, g.modern && d.use == Use::Home && d.level == maxLevel ? Use::Hotel : d.use,
+                       d.level, t, night, active ? vec3(1) : vec3(.42f), t < 1 && f.upgrade);
             if (!cityGpu)
                 stage.add(&shadow,
                           be::scene::groundShadow(glm::scale(site, vec3(1, 1 + d.level * .29f, 1)), sun, .141f));
@@ -693,7 +703,7 @@ void Models::city(be::Renderer2D& r, const Game& g, const CityFrame& f) {
             if (d.owner >= 0 && t > .56f) {
                 const float lift = std::min(1.f, (t - .56f) / .31f);
                 place(flag, pos + footprint * vec3(-.75f, .13f, .54f) * pad, pad * lift, angle,
-                      pigment(colors[d.owner]) * 1.75f);
+                      pigment(colors[g.color(d.owner)]) * 1.75f);
             }
             if (t < .79f) {
                 const float phase = t / .79f;
@@ -739,6 +749,11 @@ void Models::city(be::Renderer2D& r, const Game& g, const CityFrame& f) {
             const auto off = mat3(ry(heading)) * vec3((rank % cols - .5f * (cols - 1)) * scale * 2.17f, 0,
                                                       (rank / cols - .5f * (rows - 1)) * scale * 1.34f);
             const auto position = (active ? f.driver : plotPoint(here, g.size(), 5.94f)) + off * departure;
+            if (g.modern)
+                stage.add(harbor.part("shade"),
+                          glm::scale(glm::translate(mat4(1), position + vec3(0, .024f, 0)),
+                                     vec3(scale * 1.14f, .067f, scale * .875f)),
+                          0, pigment(colors[g.color(id)]));
             const bool corner = bayBoard ? here % 16 == 11 : (here + 1) % (g.size() / 4) == 0;
             const float steering = corner && driving ? glm::smoothstep(.58f, 1.f, f.movement) : 0.f;
             const float direction = driving && (g.journey.ride == Ride::Branch || (bayBoard && here % 16 >= 12))
@@ -747,7 +762,7 @@ void Models::city(be::Renderer2D& r, const Game& g, const CityFrame& f) {
             const float look = std::clamp(std::remainder(angle - direction - pi * .5f, tau), -.89f, .89f);
             const float distance =
                 (here + (driving ? f.movement : 0.f)) * (bayBoard ? 71.28f / 48 : 47.52f / g.size());
-            harbor.driver(stage, id, position + vec3(0, .026f, 0), direction, scale, distance, clock,
+            harbor.driver(stage, g.actor(id), position + vec3(0, .026f, 0), direction, scale, distance, clock,
                           4 * steering * (1 - steering), look,
                           active && (g.phase == Phase::Arrived || g.phase == Phase::Offer), driving);
         }
@@ -757,7 +772,7 @@ void Models::city(be::Renderer2D& r, const Game& g, const CityFrame& f) {
                     const int level =
                         f.strategic ? 0
                                     : std::min((i + sign + 4 + g.map) % 6,
-                                               1 + g.day / 5 + (g.traffic() ? g.activity(i < 0 ? 1 : 3) : 0));
+                                               1 + g.day / 5 + (g.hasPlan() ? g.activity(i < 0 ? 1 : 3) : 0));
                     const vec3 pos{i * 1.72f, .17f, sign * 3.2f};
                     if (sign < 0 && i == 0) {
                         place(landmarks[bayBoard ? 0 : g.map], pos, f.strategic ? .83f : 1);
@@ -835,7 +850,7 @@ void Models::city(be::Renderer2D& r, const Game& g, const CityFrame& f) {
             stage.add(aircraft.get(), flight);
         }
         layerMask = f.subterranean ? 2u : 1u;
-        if (g.traffic()) transitScene(g, f);
+        if (g.hasPlan()) transitScene(g, f);
         if (throwing) {
             // Wind down the rotation onto the already accepted faces. Rebounds follow ballistic arcs.
             const float t = g.phase == Phase::Rolled ? 1 : std::clamp(f.progress, 0.f, 1.f);
@@ -889,7 +904,7 @@ void Models::city(be::Renderer2D& r, const Game& g, const CityFrame& f) {
         layer.gloss = wet ? .22f : .083f;
         if (throwing) layer.ambient *= .94f;
         const int edge = cityClock >= 0 && !cityGpu ? (f.highQuality ? 768 : 638) : f.highQuality ? 1056 : 864;
-        r.render3D("city-view", {edge, edge}, layer);
+        r.render3D("city-view", {f.wide ? edge * 1000 / 864 : edge, edge}, layer);
         cityGpu = r.lastLayerOnGpu();
         cityClock = clock;
         lastSerial = g.serial;
@@ -897,6 +912,6 @@ void Models::city(be::Renderer2D& r, const Game& g, const CityFrame& f) {
         citySpace = g.position();
         cityMap = g.map;
     }
-    r.image("city-view", {cityViewport.x, cityViewport.y, cityViewport.z, cityViewport.w});
+    r.image("city-view", {cityViewport.x, cityViewport.y, f.wide ? 1000.f : cityViewport.z, cityViewport.w});
 }
 } // namespace rich

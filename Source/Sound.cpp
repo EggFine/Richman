@@ -94,6 +94,7 @@ std::optional<Cue> Sound::eventSound(Event e, int map, Money value) {
     case Event::Licensed: return Cue::Prize;
     case Event::Tender: return Cue::Open;
     case Event::TransitNews:
+    case Event::Rescued:
     case Event::Extension: return Cue::Magic;
     case Event::BidWon:
     case Event::Zoned:

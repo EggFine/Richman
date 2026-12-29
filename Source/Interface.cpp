@@ -212,6 +212,11 @@ void Table::changed(const Game& before) {
         }
     }
     if (audio) audio->transition(before, g, self());
+    if (before.turn != g.turn || before.phase != g.phase) announce();
+    if (!online() && g.hotSeat() &&
+        (before.turn != g.turn || before.localSeat() != g.localSeat() ||
+         ((g.phase == Phase::Deal || g.phase == Phase::Auction) && before.phase != g.phase)))
+        transfer();
     remember();
     if (g.phase != Phase::Walking || g.journey.next >= 0) checkpoint();
 }
@@ -259,6 +264,10 @@ void Table::advanceTurn() {
 
 void Table::tick(float seconds) {
     simulate(seconds);
+    if (page() == Page::Exercise) {
+        lessonTick(seconds);
+        return;
+    }
     if (atTitle) return;
     const bool frozen = (!online() && overlay != Page::Board) || (replaying() && !running);
     if (!frozen) {
@@ -269,6 +278,8 @@ void Table::tick(float seconds) {
     director.frame.highQuality = highQuality;
     director.update(g, seconds, cityClock, std::clamp(elapsed / duration(), 0.f, 1.f), animation.value(1),
                     turnTime, buildPlot, buildTime, frozen);
+    director.frame.wide = g.modern && !deciding() && !replaying();
+    if (director.frame.wide) director.frame.view = director.rig.view({18, 18, 1000, 864});
     if (audio) {
         const auto& f = director.frame;
         const auto line = glm::normalize(f.view.eye - f.view.focus);
@@ -346,7 +357,8 @@ void Table::click(Point at) {
         act(b->action, b->value);
         return;
     }
-    if (page() == Page::Board && !replaying() && Rect{18, 18, 864, 864}.contains(at)) {
+    if (page() == Page::Board && !replaying() &&
+        Rect{18, 18, director.frame.wide ? 1000.f : 864.f, 864}.contains(at)) {
         dragX = at.x;
         cityFocus(director.pick(g, {at.x, at.y}));
     }
@@ -380,6 +392,17 @@ void Table::scroll(int direction) {
 }
 
 void Table::act(Action action, int value) {
+    if (!gate(action)) return;
+    if (firstTips && g.modern && page() != Page::Board && page() != Page::Menu && page() < Page::Switchboard &&
+        page() != Page::Help && action != DeskTab)
+        seenTips |= Flags{1} << currentTopic();
+    if (action >= Couch || (action == Close && (page() >= Page::Switchboard || page() == Page::Help))) {
+        buttons.reset();
+        sound(Cue::Tap, .62f);
+        familyAction(action, value);
+        return;
+    }
+    if (page() == Page::Shelf && action != Close) show(Page::Board);
     if (action >= Travel) {
         buttons.reset();
         sound(Cue::Tap, .65f);
@@ -408,6 +431,7 @@ void Table::act(Action action, int value) {
         if (resumable) {
             atTitle = false;
             show(Page::Board);
+            transfer();
         }
         return;
     case Home:
@@ -418,6 +442,7 @@ void Table::act(Action action, int value) {
         return;
     case Solo:
     case Multiplayer:
+        couch = false;
         lanMenu = action == Multiplayer;
         roomAction(Rooms, 0);
         return;
@@ -480,7 +505,8 @@ void Table::act(Action action, int value) {
     case Lotto: show(Page::Lotto); break;
     case Options: show(Page::Settings); break;
     case Help:
-        helpFromMenu = here == Page::Menu;
+        returnPage = overlay;
+        fullGuide = atTitle;
         show(Page::Help);
         break;
     case History: show(Page::History); break;
@@ -506,12 +532,13 @@ void Table::act(Action action, int value) {
                 route = g.map;
                 blueprint = g.layout;
                 transitEnabled = g.traffic();
-                routePlan = g.traffic() ? g.journey.map->plan : RoutePlan::standard(g.size());
+                routePlan = g.hasPlan() ? g.journey.map->plan : RoutePlan::standard(g.size());
                 seats = g.count();
                 sprint = g.race;
                 mode = g.skills ? 2 : g.advanced ? 1 : 0;
                 challenge = g.difficulty;
             }
+            if (here == Page::Winner || !resetFromRoom) restoreSetup();
             newGame();
             return;
         }
@@ -616,6 +643,7 @@ void Table::primary() {
 }
 
 void Table::key(SDL_Keycode k) {
+    if (familyKey(k)) return;
     if (replaying()) {
         if (k == SDLK_C) {
             toggleCity();
@@ -689,7 +717,8 @@ void Table::key(SDL_Keycode k) {
             return;
         }
     }
-    if (page() == Page::Board && g.traffic() && k == SDLK_Y && !deciding()) {
+    if (page() == Page::Board && (g.on(Module::Transport) || g.on(Module::Districts)) && k == SDLK_Y &&
+        !deciding()) {
         act(Travel);
         return;
     }
@@ -731,7 +760,7 @@ void Table::key(SDL_Keycode k) {
             route = g.map;
             blueprint = g.layout;
             transitEnabled = g.traffic();
-            routePlan = g.traffic() ? g.journey.map->plan : RoutePlan::standard(g.size());
+            routePlan = g.hasPlan() ? g.journey.map->plan : RoutePlan::standard(g.size());
             mode = g.skills ? 2 : g.advanced ? 1 : 0;
             challenge = g.difficulty;
             seats = g.count();
@@ -794,11 +823,12 @@ void Table::icon(int id, float x, float y, float size, double tilt, Color tint) 
 }
 
 void Table::face(int player, float x, float y, float size, double tilt) {
-    models.token(r, player, {x, y + slide}, size, float(tilt));
+    models.token(r, g.actor(player), {x, y + slide}, size, float(tilt));
 }
 
 void Table::text(std::string_view str, float x, float y, int size, Color color, float align, float limit,
                  float tracking) {
+    if (largeText && size >= 13) size = be::ui::fontSize(size, 1.18f, size + 5);
     be::TextStyle style{size, color, tracking};
     float w = r.measure(str, style).x;
     if (limit > 0 && w > limit) {

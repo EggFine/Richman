@@ -1,6 +1,8 @@
 #include "Table.hpp"
 #include "Audio/Output.hpp"
 #include "Platform/Input.hpp"
+#include "Platform/SharedPads.hpp"
+#include "Narration.hpp"
 #include <SDL3/SDL_main.h>
 
 #include <algorithm>
@@ -22,6 +24,10 @@ be::Extent initialSize() {
 void run(Table& table, be::Window& window, be::Renderer2D& renderer) {
     std::unique_ptr<SDL_Cursor, decltype(&SDL_DestroyCursor)> hand(
         SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_POINTER), SDL_DestroyCursor);
+    be::SharedPads pads;
+    Narration voice;
+    bool writing = false;
+    int epoch = table.inputRound();
     auto last = Clock::now();
     table.draw();
     renderer.present();
@@ -30,7 +36,13 @@ void run(Table& table, be::Window& window, be::Renderer2D& renderer) {
         const auto start = Clock::now();
         SDL_Event event;
         while (window.pollEvent(event)) {
+            if (epoch != table.inputRound()) {
+                pads.handOff();
+                epoch = table.inputRound();
+            }
+            if (auto nav = pads.read(event); nav != be::Navigation::None) table.navigate(nav);
             switch (event.type) {
+            case SDL_EVENT_TEXT_INPUT: table.enterText(event.text.text); break;
             case SDL_EVENT_QUIT:
             case SDL_EVENT_WINDOW_CLOSE_REQUESTED: return;
             case SDL_EVENT_KEY_DOWN:
@@ -61,6 +73,13 @@ void run(Table& table, be::Window& window, be::Renderer2D& renderer) {
             default: break;
             }
         }
+        if (writing != table.acceptsName()) {
+            writing = !writing;
+            if (writing)
+                SDL_StartTextInput(window.handle());
+            else
+                SDL_StopTextInput(window.handle());
+        }
         if (window.isMinimized()) {
             if (table.connected()) table.tick(.05f);
             SDL_Delay(table.connected() ? 50 : 100);
@@ -70,6 +89,7 @@ void run(Table& table, be::Window& window, be::Renderer2D& renderer) {
         table.tick(std::min(.1f, std::chrono::duration<float>(start - last).count()));
         last = start;
         table.draw();
+        voice.update(table.readAloud());
         auto cursor = table.clickable() && hand ? hand.get() : SDL_GetDefaultCursor();
         if (SDL_GetCursor() != cursor) SDL_SetCursor(cursor);
         renderer.present();
@@ -80,19 +100,21 @@ void run(Table& table, be::Window& window, be::Renderer2D& renderer) {
 } // namespace
 
 int main(int argc, char** argv) {
-    bool smoke = false, citySmoke = false, guest = false, failed = false, hasSave = false;
+    bool smoke = false, citySmoke = false, guideSmoke = false, guest = false, failed = false, hasSave = false;
     try {
         fs::path screenshot, file;
         for (int i = 1; i < argc; ++i) {
             const std::string_view arg(argv[i]);
-            if (arg == "--smoke-test" || arg == "--smoke-city") {
+            if (arg == "--smoke-test" || arg == "--smoke-city" || arg == "--smoke-guide") {
                 citySmoke = arg == "--smoke-city";
+                guideSmoke = arg == "--smoke-guide";
                 smoke = true;
                 if (i + 1 < argc) screenshot = be::fromUtf8(argv[++i]);
             } else if (arg == "--guest")
                 guest = true;
             else
-                throw std::runtime_error("Richman [--guest] [--smoke-test|--smoke-city [image.png]]");
+                throw std::runtime_error(
+                    "Richman [--guest] [--smoke-test|--smoke-city [image.png]|--smoke-guide [image.png]]");
         }
         be::VideoSystem video;
         be::Window window("大富翁  |  RICHMAN", smoke ? canvas : initialSize());
@@ -102,6 +124,10 @@ int main(int argc, char** argv) {
         Game game(smoke ? 1 : std::random_device{}());
         if (citySmoke) {
             game = Game(90, 3, 8, 1, true, true, true);
+            Family profile;
+            profile.flags = Switches::all;
+            profile.goal = Goal::Season;
+            if (!game.configure(profile)) throw std::runtime_error("Cannot prepare city");
             game.day = 13;
             game.deeds[1] = {0, 1, false, Use::Shop};
             game.deeds[9] = {1, 2, false, Use::Factory};
@@ -136,6 +162,13 @@ int main(int argc, char** argv) {
         table.openMenu(hasSave);
         if (failed) table.warn();
         if (smoke) {
+            if (guideSmoke) {
+                table.key(SDLK_F2);
+                table.tick(.4f);
+                table.key(SDLK_SPACE);
+                table.tick(.86f);
+                if (table.page() != Page::Exercise) throw std::runtime_error("Guide unavailable");
+            }
             if (citySmoke) {
                 table.key(SDLK_RETURN);
                 table.tick(3);

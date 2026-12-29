@@ -6,6 +6,10 @@ namespace rich {
 using enum Action;
 
 void Table::dialog() {
+    if (page() >= Page::Switchboard || page() == Page::Help) {
+        familyView();
+        return;
+    }
     switch (page()) {
     case Page::TravelDesk: travelView(); break;
     case Page::Collection: collection(); break;
@@ -40,7 +44,10 @@ void Table::dialog() {
 
 void Table::panel(Rect b, std::string_view title, int sprite, bool close) {
     frame(b, 30, paper, 9);
-    icon(sprite, b.x + 52, b.y + 43, 46, 0, sprite == Gear ? blue : white);
+    icon(sprite, b.x + 52, b.y + 43, 46, 0,
+         sprite == Gear                                       ? blue
+         : sprite == Pin || sprite == Book || sprite == Spark ? ink
+                                                              : white);
     text(title, b.x + 88, b.y + 41, 30, ink, 0, b.w - 180);
     r.fill({b.x + 30, b.y + 81 + slide, b.w - 60, 2}, rgb(0xe1dac9));
     if (close) {
@@ -60,14 +67,16 @@ void Table::pagination(int count, int rows, float y) {
 
 void Table::ranking() {
     panel({157, 70, 1086, 752}, tr("资产排行", "Standings"), Crown);
-    const std::string rule = g.race ? tr("第 30 天按总资产结算", "Day 30 net worth wins")
-                                    : tr("最后一名未破产的玩家获胜", "Last player standing wins");
+    const std::string rule = g.modern ? std::string(endings[int(g.rules.goal)](g.english))
+                             : g.race ? tr("第 30 天按总资产结算", "Day 30 net worth wins")
+                                      : tr("最后一名未破产的玩家获胜", "Last player standing wins");
     text(rule, 1134, 112, 18, grey, 1, 501);
     const Label columns[]{{"席位", "Player"},  {"现金", "Cash"},    {"股票", "Stocks"}, {"房产变现", "Deeds"},
                           {"总资产", "Total"}, {"免租", "Shields"}, {"出狱卡", "Keys"}};
     constexpr float cols[]{275, 508, 653, 788, 948, 1053, 1150};
     for (int i = 0; i < 7; ++i)
-        text(columns[i](g.english), cols[i], 196, 18, grey, i == 0 ? 0.f : i < 5 ? 1.f : .5f);
+        if ((i != 2 || g.on(Module::Stocks)) && (i != 5 || g.on(Module::Items)))
+            text(columns[i](g.english), cols[i], 196, 18, grey, i == 0 ? 0.f : i < 5 ? 1.f : .5f);
     std::vector<int> order;
     for (int i = 0; i < g.count(); ++i) order.push_back(i);
     std::ranges::stable_sort(order, [&](int a, int b) {
@@ -85,18 +94,21 @@ void Table::ranking() {
                      : rgb(0xeaf2fa));
         text(number(j + 1), 211, y, 19);
         face(id, 249, y, 56);
-        text(name(id), 282, g.skills ? y - 10 : y, 18, team[id], 0, 98);
-        if (g.skills) text(perks[id](g.english), 282, y + 13, 14, grey, 0, 117);
+        text(name(id), 282, g.skills ? y - 10 : y, 18, team[g.color(id)], 0, 98);
+        if (g.skills) text(perks[g.actor(id)](g.english), 282, y + 13, 14, grey, 0, 117);
         const Money total = g.netWorth(id), held = g.investments(id);
         const Money values[]{p.cash, held, total - held - p.cash, total};
         for (int k = 0; k < 4; ++k)
-            text(p.out ? (k == 3 ? tr("已出局", "Out") : "—") : cash(values[k]), cols[k + 1], y, k == 3 ? 22 : 19,
-                 k == 3 ? green : ink, 1, 126);
-        text(number(p.shields), cols[5], y, 18);
+            if (k != 1 || g.on(Module::Stocks))
+                text(p.out ? (k == 3 ? tr("已出局", "Out") : "—") : cash(values[k]), cols[k + 1], y,
+                     k == 3 ? 22 : 19, k == 3 ? green : ink, 1, 126);
+        if (g.on(Module::Items)) text(number(p.shields), cols[5], y, 18);
         text(number(p.keys), cols[6], y, 18);
     }
-    text(tr("总资产按现金、股票市值和房产出售净额计算。",
-            "Net worth includes cash, shares and the net resale value of deeds."),
+    text(!g.on(Module::Stocks)
+             ? tr("总资产为现金加上房产出售净额。", "Net worth equals cash plus net resale value.")
+             : tr("总资产按现金、股票市值和房产出售净额计算。",
+                  "Net worth includes cash, shares and the net resale value of deeds."),
          700, 766, 19, grey);
 }
 
@@ -180,14 +192,16 @@ void Table::assetsView() {
     const auto& p = g.players[self()];
     const auto total = g.netWorth(self());
     const auto assets = g.investments(self());
-    const std::string labels[]{tr("可用现金", "Cash"), tr("股票市值", "Stocks"), tr("房产变现价", "Deed resale"),
-                               tr("变现总额", "Net worth")};
+    const std::string labels[]{tr("可用现金", "Cash"),
+                               g.on(Module::Stocks) ? tr("股票市值", "Stocks") : tr("地产数量", "Properties"),
+                               tr("房产变现价", "Deed resale"), tr("变现总额", "Net worth")};
     const Money values[]{p.cash, assets, total - assets - p.cash, total};
     for (int i = 0; i < 4; ++i) {
         const float x = 327.f + 248 * i;
         box({x - 113, 180, 225, 93}, 15, i == 3 ? rgb(0xffe798) : rgb(0xe7f0f2));
         text(labels[i], x, 204, 17, grey);
-        text(cash(values[i]), x, 241, 24, values[i] < 0 ? red : ink, .5f, 207);
+        text(i == 1 && !g.on(Module::Stocks) ? number(g.propertyCount(self())) : cash(values[i]), x, 241, 24,
+             values[i] < 0 ? red : ink, .5f, 207);
     }
     const int count = g.propertyCount(self());
     if (!count) {
@@ -332,18 +346,23 @@ void Table::eventView() {
         text(tr("还需筹集", "Amount still needed"), 700, 314, 22, grey);
         text(cash(-g.current().cash), 700, 380, 52, red);
         text(tr("可变现资产  ", "Liquid assets  ") + cash(g.netWorth(self()) - g.current().cash), 700, 447, 23);
-        text(tr("出售股票、抵押或卖出房产后自动还款", "Sell shares or mortgage or sell a property to settle."),
+        text(!g.on(Module::Stocks) ? tr("抵押或出售地产后自动还款", "Mortgage or sell a property to settle.")
+                                   : tr("出售股票、抵押或卖出房产后自动还款",
+                                        "Sell shares or mortgage or sell a property to settle."),
              700, 507, 20, grey);
         button({379, 557, 310, 63}, tr("处理房产", "Properties"), Properties, gold, g.propertyCount(self()) > 0);
-        button({711, 557, 310, 63}, tr("卖出股票", "Sell shares"), Market, ice, g.investments(self()) > 0);
-        button({591, 646, 218, 47}, tr("宣告破产", "Concede"), Forfeit, white, true, 0, 19);
+        if (g.on(Module::Stocks))
+            button({711, 557, 310, 63}, tr("卖出股票", "Sell shares"), Market, ice, g.investments(self()) > 0);
+        button({591, 646, 218, 47}, g.assisted() ? tr("申请援助", "Get help") : tr("宣告破产", "Concede"),
+               Forfeit, white, true, 0, 19);
         return;
     }
     frame({385, 130, 630, 629}, 32, paper, 10);
     icon(Crown, 700, 208, 104, -9);
     face(g.champion, 700, 341, 210);
-    text(!observer() && g.champion == self() ? tr("你赢了！", "You won!")
-                                             : name(g.champion) + tr("获胜！", " wins!"),
+    text(!observer() && (!g.hotSeat() || online()) && g.champion == self()
+             ? tr("你赢了！", "You won!")
+             : name(g.champion) + tr("获胜！", " wins!"),
          700, 501, 44);
     text(tr("第 ", "Day ") + number(g.day) + tr(" 天      总资产 ", "      Net worth ") +
              cash(g.netWorth(g.champion)),
@@ -363,14 +382,28 @@ void Table::detailsView() {
     panel({399, 199, 602, 502}, tileName(selected), symbolFor(t.kind));
     if (t.kind == Kind::City) {
         const auto owner = d.owner == -1 ? tr("待售", "For sale") : name(d.owner) + "    Lv." + number(d.level);
-        text(owner, 800, 335, 29, d.owner == -1 ? ink : team[d.owner], .5f, 315);
-        if (g.advanced && d.owner >= 0)
+        text(owner, 800, 335, 29, d.owner == -1 ? ink : team[g.color(d.owner)], .5f, 315);
+        if (g.on(Module::Development) && d.owner >= 0)
             text(std::string(developments[int(d.use)].name(g.english)) +
                      (d.closed                        ? tr("   停业", "   Closed")
                       : g.district(selected, d.owner) ? tr("   街区加成", "   District bonus")
                                                       : ""),
                  800, 371, 17, green, .5f, 314);
-        models.building(r, d.level, {518, 420 + slide}, 212, -.6f + time * .51f, d.use);
+        if (g.modern) {
+            const int group = g.setId(selected);
+            box({431, 508, 179, 31}, 12, team[group % 8]);
+            text(tr("街区 ", "Set ") + number(group + 1), 520, 523, 16, white, .5f, 146);
+            if (!g.on(Module::Development) || d.owner < 0) {
+                std::string same;
+                for (int j = 0; j < g.size(); ++j)
+                    if (j != selected && g.setId(j) == group) same += (same.empty() ? "" : " / ") + tileName(j);
+                text(d.owner >= 0 && g.district(selected, d.owner) ? tr("街区租金 +25%", "Set rent +25%")
+                                                                   : tr("同组  ", "Set  ") + same,
+                     800, 370, 17, green, .5f, 313);
+            }
+        }
+        models.building(r, d.level, {518, 405 + slide}, 196, -.6f + time * .51f,
+                        g.modern && d.level == maxLevel && d.use == Use::Home ? Use::Hotel : d.use);
         const std::string labels[]{tr("地价", "Land price"), tr("租金", "Rent"), tr("升级后租金", "Next rent")};
         const std::string values[]{cash(t.price),
                                    d.mortgaged ? tr("已抵押", "Mortgaged") : cash(g.rent(selected)),
@@ -400,62 +433,22 @@ void Table::detailsView() {
             text(tr("聚宝盆 ", "Fund ") + cash(g.fund), 700, 551, 20, green);
         const auto rule = t.kind == Kind::Ferry && g.traffic()
                               ? tr("交通网络已启用，请在站点换乘", "Use the marked transport stops to transfer.")
-                          : t.kind == Kind::Start && g.traffic()
+                          : t.kind == Kind::Start && g.hasPlan()
                               ? tr("主路经过时领工资  ", "Road salary  ") + cash(g.journey.map->plan.payday)
                               : std::string(rules[int(t.kind)](g.english));
         text(rule, 700, 506, 23, grey, .5f, 534);
     }
     if (g.traffic()) {
-        const int branch = g.journey.map->branch(selected);
+        const int branch = g.on(Module::Branches) ? g.journey.map->branch(selected) : -1;
         const auto next = branch >= 0 ? tr("  支路通往 ", "   Branch to ") + tileName(branch) : "";
-        text(hubName(selected) + next, 700, 559, 17, green, .5f, 520);
+        text((g.on(Module::Transport) ? hubName(selected) : tileName(selected)) + next, 700, 559, 17, green, .5f,
+             520);
     }
     button({562, 590, 276, 65}, tr("返回棋盘", "Back to board"), Close);
 }
 
 void Table::optionsView() {
-    if (page() == Page::Help) {
-        panel({262, 98, 876, 700}, tr("玩法说明", "How to play"), Book);
-        const Label rules[]{
-            {"主路过起点领工资，支路可改落点。按数字键选择路线。",
-             "Pass Start on the road for salary. Number keys select a route."},
-            {"Y 交通中心    C 电影、自由、策略    X 跟随    F8 画质",
-             "Y Transport   C Camera modes   X Follow   F8 Quality"},
-            {"地铁用一步，渡轮用完余步。过机场后下回合可买票。",
-             "Metro uses one step. Ferry ends the move. Airports enable flights next turn."},
-            {"港口接单后，经过指定仓库交货。经营权可竞拍。",
-             "Take orders at ports and deliver at depots. Bid for concessions."},
-            {"买地收租，再次停在自己的地块可以升级，最高五级。",
-             "Buy cities. Land on yours to upgrade, up to level 5."},
-            {"每升一级租金翻三倍。地图上显示地价，成交后显示租金。",
-             "Rent triples per level. Owned tiles show rent instead of price."},
-            {"点地块查看详情。抵押得 50% 地价，赎回花 60%。",
-             "Click a tile for details. Mortgage for 50% and redeem for 60%."},
-            {"出售得总投入的 80%，已抵押的地块需扣除赎回费。",
-             "Sell for 80% of total investment less any redemption fee."},
-            {"每七天开奖，股价每日变化。现金为负时，可变卖资产还款。",
-             "Weekly draws, daily prices. Sell assets to cover negative cash."},
-            {"经典赛剩一人获胜。限时赛第 30 天结束比较总资产。",
-             "Last survivor wins. Sprint ranks net worth after day 30."},
-            {"经营模式放弃购买时全员密封竞价。点新闻查看行情。",
-             "Business mode opens sealed bidding on pass. Click news to view market effects."},
-            {"3D 城市用左键旋转，右键平移，滚轮缩放，Home 复位。",
-             "In 3D drag to orbit, right-drag to pan, scroll to zoom. Home resets."},
-            {"W 天气    X 跟随镜头    J 联机回放（主菜单）",
-             "W Weather    X Follow    J LAN replay from the main menu"},
-            {"B 道具    T 交易    D 经营    C 城市    I 简看 AI    V 单机回放",
-             "B Items    T Deal    D Develop    C City    I Brief AI    V Replay"},
-            {"空格 掷骰、确认或继续    F 切换节奏    P 放弃    K 出狱    F11 全屏",
-             "Space Roll / continue    F Pace    P Pass    K Jail pass    F11 Full screen"},
-            {"N 联机    Tab 排行    S 股票    A 资产    L 彩票    H 记录    G 语言",
-             "N LAN    Tab Standings    S Stocks    A Assets    L Lotto    H History    G Language"}};
-        for (int i = 0; i < int(std::size(rules)); ++i) {
-            const float y = 202.f + i * 30;
-            icon(Dot, 308, y, 10, 0, i < 7 ? blue : green);
-            text(rules[i](g.english), 331, y, 18, ink, 0, 763);
-        }
-        button({575, 696, 250, 56}, tr("返回", "Back"), Close);
-    } else if (page() == Page::Settings) {
+    if (page() == Page::Settings) {
         panel({370, 122, 660, atTitle ? 615.f : 659.f}, tr("游戏设置", "Settings"), Gear);
         const Rect muteButton{772, 142, 169, 45};
         hit(muteButton, Mute);
@@ -492,7 +485,16 @@ void Table::optionsView() {
         text(online() && !lan.owner() ? tr("由房主控制回合节奏", "The host controls the pace")
                                       : std::string(hints[int(g.pace)](g.english)),
              700, 479, 17, grey, .5f, 560);
-        button({479, 505, 277, 55}, tr("玩法与快捷键", "Rules and shortcuts"), Help, white);
+        button({479, 505, 277, 55}, tr("游戏百科", "Game guide"), Help, white);
+        button({390, atTitle ? 676.f : 731.f, 184, 40},
+               largeText ? tr("大字  开", "Large  On") : tr("大字  关", "Large  Off"), TextScale,
+               largeText ? gold : ice, true, 0, 16);
+        button({585, atTitle ? 676.f : 731.f, 212, 40},
+               narrator ? tr("语音播报  开", "Speech  On") : tr("语音播报  关", "Speech  Off"), Narrate,
+               narrator ? gold : ice, true, 0, 16);
+        button({808, atTitle ? 676.f : 731.f, 192, 40},
+               firstTips ? tr("操作提示  开", "Hints  On") : tr("操作提示  关", "Hints  Off"), Tips,
+               firstTips ? gold : ice, true, 0, 16);
         if (!atTitle)
             button({479, 579, 441, 55}, online() ? tr("联机房间", "LAN room") : tr("返回主菜单", "Main menu"),
                    online() ? Rooms : Home, rgb(0xffd4a5));
@@ -501,10 +503,15 @@ void Table::optionsView() {
     } else {
         const bool quit = page() == Page::Forfeit;
         frame({390, 279, 620, 336}, 28, paper, 8);
-        text(quit ? tr("确认破产？", "Concede this game?") : tr("重新开始？", "Start a new game?"), 700, 349, 33);
-        text(quit ? tr("你会退出本局竞争", "You will be eliminated.")
-                  : std::string(routes[route](g.english)) + "    " + number(seats) +
-                        tr(" 人，新局将覆盖进度", " seats. Replaces the solo save."),
+        text(quit && g.assisted() ? tr("放弃资产并获得援助？", "Give up assets for aid?")
+             : quit               ? tr("确认破产？", "Concede this game?")
+                                  : tr("重新开始？", "Start a new game?"),
+             700, 349, 33);
+        text(quit && g.assisted()
+                 ? tr("交回地产和投资后，带 $4,000 继续游戏", "Return assets and continue with $4,000.")
+             : quit ? tr("你会退出本局竞争", "You will be eliminated.")
+                    : std::string(routes[route](g.english)) + "    " + number(seats) +
+                          tr(" 人，新局将覆盖进度", " seats. Replaces the solo save."),
              700, 427, 22, grey, .5f, 560);
         button({434, 502, 251, 61}, tr("取消", "Cancel"), Close, ice);
         button({711, 502, 251, 61}, tr("确认", "Confirm"), Confirm, red);

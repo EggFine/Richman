@@ -1,12 +1,16 @@
 #include "Game.hpp"
 #include <algorithm>
 #include <sstream>
+#include <iomanip>
 
 namespace rich {
 std::string Game::save(bool network) const {
     std::ostringstream out;
-    out << (traffic() ? "RICHMAN 6 " : "RICHMAN 5 ") << (network ? std::minstd_rand(1) : random) << ' ' << map
-        << ' ' << count() << ' ' << race << ' ' << fund << ' ' << champion << '\n'
+    out << (modern      ? "RICHMAN 7 "
+            : traffic() ? "RICHMAN 6 "
+                        : "RICHMAN 5 ")
+        << (network ? std::minstd_rand(1) : random) << ' ' << map << ' ' << count() << ' ' << race << ' ' << fund
+        << ' ' << champion << '\n'
         << turn << ' ' << day << ' ' << untilDraw << ' ' << jackpot << ' ' << int(phase) << ' ' << dice[0] << ' '
         << dice[1] << ' ' << steps << ' ' << card << ' ' << target << ' ' << english << ' ' << muted << ' '
         << int(pace) << '\n';
@@ -39,7 +43,14 @@ std::string Game::save(bool network) const {
     out << '\n'
         << deal.peer << ' ' << deal.give << ' ' << deal.want << ' ' << deal.cash << ' ' << deal.item << ' '
         << countered << ' ' << difficulty << '\n';
-    if (traffic()) {
+    if (modern) {
+        out << rules.flags << ' ' << int(rules.goal) << '\n';
+        for (int i = 0; i < count(); ++i) {
+            const auto& s = rules.styles[i];
+            out << s.actor << ' ' << s.color << ' ' << std::quoted(s.nickname) << '\n';
+        }
+    }
+    if (hasPlan()) {
         const auto& plan = journey.map->plan;
         for (int n : plan.exits) out << n << ' ';
         for (int n : plan.bends) out << n << ' ';
@@ -70,7 +81,7 @@ std::optional<Game> Game::load(std::string_view data, bool publicState) {
     std::string tag;
     int version, stage, speed;
     std::uint64_t state;
-    if (!(in >> tag >> version >> state) || tag != "RICHMAN" || (version < 1 || version > 6) ||
+    if (!(in >> tag >> version >> state) || tag != "RICHMAN" || (version < 1 || version > 7) ||
         state < std::minstd_rand::min() || state > std::minstd_rand::max())
         return {};
     if (version >= 2) {
@@ -176,7 +187,19 @@ std::optional<Game> Game::load(std::string_view data, bool publicState) {
         if (!(in >> t.peer >> t.give >> t.want >> t.cash >> t.item)) return {};
         if (version >= 5 && (!(in >> g.countered >> g.difficulty) || g.difficulty < 0 || g.difficulty > 2))
             return {};
-        if (version == 6) {
+        if (version == 7) {
+            int goal;
+            if (!(in >> g.rules.flags >> goal) || goal < 0 || goal >= int(std::size(goals))) return {};
+            g.rules.goal = Goal(goal);
+            for (int i = 0; i < g.count(); ++i) {
+                auto& s = g.rules.styles[i];
+                if (!(in >> s.actor >> s.color >> std::quoted(s.nickname))) return {};
+            }
+            g.modern = true;
+            if (!g.rules.valid(g.count())) return {};
+            g.adaptTiles();
+        }
+        if (version >= 6) {
             RoutePlan plan;
             for (int& n : plan.exits)
                 if (!(in >> n)) return {};
@@ -201,7 +224,7 @@ std::optional<Game> Game::load(std::string_view data, bool publicState) {
                 auto& l = trip.leases[j];
                 if (!(in >> l.owner >> l.until >> l.paid)) return {};
             }
-            if (!g.validTraffic()) return {};
+            if (!g.validFamily() || !g.validTraffic()) return {};
         }
         if (!g.validExpansion(publicState)) return {};
     }
@@ -227,8 +250,9 @@ std::optional<Game> Game::load(std::string_view data, bool publicState) {
     for (auto& e : g.log) {
         int type;
         if (!(in >> e.day >> e.player >> type >> e.index >> e.amount) || type < 0 ||
-            type > int(Event::Extension) || e.day < 1 || e.day > g.day || e.player < 0 || e.player >= g.count() ||
-            e.amount < -1'000'000'000'000 || e.amount > 100'000'000'000'000'000)
+            type > int(version >= 7 ? Event::Rescued : Event::Extension) || e.day < 1 || e.day > g.day ||
+            e.player < 0 || e.player >= g.count() || e.amount < -1'000'000'000'000 ||
+            e.amount > 100'000'000'000'000'000)
             return {};
         e.type = Event(type);
         const int limit = e.type == Event::Card

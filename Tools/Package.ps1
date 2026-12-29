@@ -31,6 +31,9 @@ if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $frame -PathType Leaf)) { t
 $city = Join-Path $check 'city.png'
 & (Join-Path $game 'Richman.exe') --smoke-city $city | Out-Host
 if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $city -PathType Leaf)) { throw 'Installed city failed to start' }
+$guide = Join-Path $check 'guide.png'
+& (Join-Path $game 'Richman.exe') --smoke-guide $guide | Out-Host
+if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $guide -PathType Leaf)) { throw 'Installed tutorial failed to start' }
 $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
 [IO.File]::WriteAllText((Join-Path $Output 'SHA256SUMS.txt'), "$hash  Richman-win64.zip" + [char]10)
 if (Test-Path -LiteralPath $notes) {

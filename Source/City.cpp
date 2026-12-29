@@ -150,8 +150,8 @@ void Table::cityView() {
         };
         return Color{channel(u.r, v.r), channel(u.g, v.g), channel(u.b, v.b), 255};
     };
-    box({10, 10, 880, 882}, 26, navy);
-    r.gradient({18, 18, 864, 864}, water(0x14265a, 0x4ec7e9), water(0x16649a, 0x9cefdc));
+    box({10, 10, f.wide ? 1016.f : 880.f, 882}, 26, navy);
+    r.gradient({18, 18, f.wide ? 1000.f : 864.f, 864}, water(0x14265a, 0x4ec7e9), water(0x16649a, 0x9cefdc));
     for (int i = 0; i < 76; ++i) {
         const float a = i * 1.714f + cityClock * .9f;
         float x = 28 + std::fmod(782.f + cityClock * 3.73f + i * 53.25f, 795.f);
@@ -160,14 +160,14 @@ void Table::cityView() {
         if (i % 5 == 0) icon(Spark, x + 21, y - 7, 10 + 4 * std::sin(a), 0, rgb(0xfffdeb, 164));
     }
     director.frame.preview = previewRoute;
-    if (f.subterranean) r.gradient({18, 18, 864, 864}, rgb(0x0d1b38), rgb(0x185570));
+    if (f.subterranean) r.gradient({18, 18, f.wide ? 1000.f : 864.f, 864}, rgb(0x0d1b38), rgb(0x185570));
     models.city(r, g, f);
     if (!f.subterranean) cityWeather();
     auto project = [&](glm::vec3 p) {
         auto q = f.view.project(p);
         return Point{q.x, q.y};
     };
-    const Rect safe{56, 128, 782, 529};
+    const Rect safe{56, 128, f.wide ? 916.f : 782.f, f.wide ? 600.f : 529.f};
     const bool dice = g.phase == Phase::Rolled || g.phase == Phase::Rolling;
     int pointed =
         page() == Page::Board && !replaying() && safe.contains(mouse) ? director.pick(g, {mouse.x, mouse.y}) : -1;
@@ -198,7 +198,7 @@ void Table::cityView() {
             (f.overview || !director.follow || g.phase == Phase::Ready || g.phase == Phase::Trading)) {
             const float bounce = std::sin(cityClock * 4) * 3;
             icon(Dot, driver.x, driver.y - 22 + bounce, 48, 0, navy);
-            icon(Dot, driver.x, driver.y - 22 + bounce, 42, 0, team[g.turn]);
+            icon(Dot, driver.x, driver.y - 22 + bounce, 42, 0, team[g.color(g.turn)]);
             face(g.turn, driver.x, driver.y - 26 + bounce, 46);
             r.triangle({driver.x - 7, driver.y - 4 + bounce}, {driver.x + 7, driver.y - 4 + bounce},
                        {driver.x, driver.y + 7 + bounce}, navy);
@@ -248,7 +248,7 @@ void Table::cityView() {
         icon(Dot, 186 + 526 * pct, 179, 23, 0, c);
         icon(Arrow, 186 + 526 * pct, 179, 14, 0, ink);
     }
-    const auto tint = team[g.turn];
+    const auto tint = team[g.color(g.turn)];
     frame({33, 32, 268, 70}, 23, paper, 4, tint);
     face(g.turn, 74, 61, 77);
     text(name(g.turn), 112, 51, 20, tint, 0, 160);
@@ -268,8 +268,11 @@ void Table::cityView() {
                : camera() == 1 ? tr("自由视角  C", "Free   C")
                                : tr("电影跟随  C", "Follow   C"),
                CityView, ink, true, 0, 17);
-        if (g.traffic() && !deciding() && !g.inTransit()) {
-            button({258, 116, 168, 39}, tr("交通中心  Y", "Transport  Y"), Travel, gold, true, 0, 16);
+        if ((g.on(Module::Transport) || g.on(Module::Districts)) && !deciding() && !g.inTransit()) {
+            button({258, 116, 168, 39},
+                   g.on(Module::Transport) ? tr("交通中心  Y", "Transport  Y")
+                                           : tr("城区经济  Y", "Districts  Y"),
+                   Travel, gold, true, 0, 16);
             const auto& player = g.players[self()];
             const auto& cargo = player.cargo;
             if (cargo.type >= 0 || player.boarding >= 0) {
@@ -279,14 +282,14 @@ void Table::cityView() {
                 button({443, 116, 296, 39}, label, Travel, green, true, 0, 16);
             }
         }
-        button({804, 261, 57, 52}, "+", CityZoom, paper, true, 1, 26);
-        button({804, 326, 57, 52}, "-", CityZoom, paper, true, -1, 26);
-        button({804, 459, 57, 46}, highQuality ? tr("精细", "HQ") : tr("标准", "Std"), Quality,
+        button({f.wide ? 933.f : 804.f, 261, 57, 52}, "+", CityZoom, paper, true, 1, 26);
+        button({f.wide ? 933.f : 804.f, 326, 57, 52}, "-", CityZoom, paper, true, -1, 26);
+        button({f.wide ? 933.f : 804.f, 459, 57, 46}, highQuality ? tr("精细", "HQ") : tr("标准", "Std"), Quality,
                highQuality ? gold : paper, true, 0, 15);
-        button({804, 391, 57, 54}, tr("复位", "Reset"), OrbitHome, paper, true, 0, 15);
+        button({f.wide ? 933.f : 804.f, 391, 57, 54}, tr("复位", "Reset"), OrbitHome, paper, true, 0, 15);
         if (!director.strategy && !deciding()) button({36, 284, 54, 53}, "<", RotateCity, paper, true, -1);
         if (!director.strategy && !deciding()) button({36, 352, 54, 53}, ">", RotateCity, paper, true, 1);
-        if (g.advanced && !g.inTransit()) {
+        if (g.on(Module::Economy) && !g.inTransit()) {
             button({36, 116, 209, 39}, std::string(headlines[g.news](g.english)) + "   >", ReadNews, ink, true, 0,
                    16);
         }
@@ -367,9 +370,35 @@ void Table::cityPanel() {
     case Phase::Debt: main = tr("正在偿债", "Handling debt"); break;
     default: main = caption(last); break;
     }
-    float base = replaying() ? 738.f : 676.f;
+    const bool simple = g.modern && !replaying();
+    float base = simple ? 741.f : replaying() ? 738.f : 676.f;
+    if (simple && buying) {
+        Game preview = g;
+        auto& deed = preview.deeds[g.position()];
+        deed.owner = g.turn;
+        if (upgrade && deed.upgradable()) ++deed.level;
+        const auto cost = g.priceToBuild(g.position());
+        upper = tileName(g.position()) + "   " + tr("花费 ", "Cost ") + cash(cost) + "   " +
+                tr("租金 ", "Rent ") + cash(preview.rent(g.position()));
+        main = tr("余额  ", "Balance  ") + cash(current.cash - cost);
+        if (!g.canBuy()) main = tr("现金不足，可以放弃", "Low funds. You can pass.");
+        const int left = g.missing(g.position(), g.turn);
+        auto message = left ? tr("集齐同色地块，租金增加 25%", "Collect the set for 25% more rent")
+                            : tr("集齐同色街区，租金已含 25% 加成", "Full set. Includes a 25% rent bonus");
+        if (left == 1)
+            for (int j = 0; j < g.size(); ++j)
+                if (j != g.position() && g.setId(j) == g.setId(g.position()) && g.deeds[j].owner != g.turn) {
+                    message = tr("还差 ", "Also collect ") + tileName(j) +
+                              tr("，集齐后租金增加 25%", " for 25% more rent");
+                    break;
+                }
+        box({38, 677, 823, 50}, 18, ink);
+        icon(Dot, 73, 702, 26, 0, team[g.setId(g.position()) % 8]);
+        text(tr("街区 ", "Set ") + number(g.setId(g.position()) + 1) + "    " + message, 102, 702, 20, paper, 0,
+             738);
+    }
     frame({36, base, 827, 112}, 26, paper, 5);
-    icon(Dot, 98, base + 54, 78, 0, team[id]);
+    icon(Dot, 98, base + 54, 78, 0, team[g.color(id)]);
     face(id, 98, base + 51, 84);
     float limit = buying ? 348.f : active || canSkip ? 424.f : 664.f;
     text(upper, 151, base + 30, 18, grey, 0, limit);
@@ -383,8 +412,9 @@ void Table::cityPanel() {
         button({620, base + 20, 218, 70}, wait ? tr("跳过回合", "Skip turn") : tr("掷骰子", "Roll dice"), Roll,
                gold, true, 0, 26);
     } else if (buying) {
-        button({511, base + 26, 136, 60}, !upgrade && g.advanced ? tr("拍卖", "Auction") : tr("放弃", "Pass"),
-               Pass, ice, true, 0, 19);
+        button({511, base + 26, 136, 60},
+               !upgrade && g.on(Module::Auctions) ? tr("拍卖", "Auction") : tr("放弃", "Pass"), Pass, ice, true,
+               0, 19);
         button({662, base + 26, 173, 60},
                !g.canBuy() ? tr("现金不足", "Low funds")
                : upgrade   ? tr("升级", "Upgrade")
@@ -396,7 +426,13 @@ void Table::cityPanel() {
                manual() ? gold : ice, true, 0, 18);
     if (g.automatic() && !manual()) {
         box({157, base + 94, 427, 5}, 2, ice);
-        if (elapsed > .03f) box({157, base + 94, 427 * std::min(1.f, elapsed / duration()), 5}, 2, team[id]);
+        if (elapsed > .03f)
+            box({157, base + 94, 427 * std::min(1.f, elapsed / duration()), 5}, 2, team[g.color(id)]);
+    }
+    if (simple) {
+        button({883, base + 3, 112, 47}, tr("帮助", "Help"), HowTo, ice, true, currentTopic(), 18);
+        button({883, base + 62, 112, 47}, tr("更多", "More"), Shelf, white, true, 0, 18);
+        return;
     }
     if (g.advanced) {
         button({39, 808, 183, 50}, tr("道具   B", "Items   B"), Store, paper, true, 0, 18);

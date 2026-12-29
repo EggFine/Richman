@@ -8,6 +8,11 @@ using enum Action;
 void Table::draw() {
     buttons.begin();
     r.begin(rgb(0xb2eafa));
+    if (page() == Page::Exercise) {
+        lessonView();
+        focusBorder();
+        return;
+    }
     if (atTitle)
         menu();
     else {
@@ -26,12 +31,32 @@ void Table::draw() {
         slide = std::round((1 - t) * (1 - t) * 18);
         dialog();
         slide = 0;
+        if (!replaying() && g.modern) {
+            switch (page()) {
+            case Page::Stocks:
+            case Page::Assets:
+            case Page::Lotto:
+            case Page::Card:
+            case Page::Auction:
+            case Page::Negotiation:
+            case Page::Business:
+            case Page::Shop:
+            case Page::Defense:
+            case Page::Bulletin:
+            case Page::TravelDesk:
+            case Page::Info:
+            case Page::Ranking:
+            case Page::Debt: helpButton(1249, 5); break;
+            default: break;
+            }
+        }
         if (page() == Page::Winner || (page() == Page::Result && prize > 0)) {
             const float clock = std::fmod(pageTime, 2.9f);
             particles({552, 381}, clock / 1.35f, 55, true);
             particles({874, 331}, (clock - .13f) / 1.35f, 55, true);
         }
     }
+    focusBorder();
     if (saveFailed || tapeFull) {
         box({427, 10, 546, 40}, 16, red);
         text(tapeFull ? tr("回放存储已满", "Replay storage is full")
@@ -41,6 +66,10 @@ void Table::draw() {
 }
 
 void Table::side() {
+    if (g.modern && !replaying()) {
+        familySide();
+        return;
+    }
     r.image("title", {891, 5, 230, 119});
     circleButton(1166, 71, g.muted ? Silent : Volume, Mute, g.muted);
     const Rect speed{1201, 46, 105, 49};
@@ -95,7 +124,7 @@ void Table::player(int id) {
     box({915, y + 8, 111, 135}, 17, pale);
     icon(Dot, 971, y + 75, 99, 0, id ? rgb(0xf2a598) : rgb(0x9dccfa));
     face(id, 970, y + 74, 99, active ? std::sin(time * 1.9f) * 3 : 0);
-    text(name(id), 1046, y + 28, 23, team[id], 0, 129);
+    text(name(id), 1046, y + 28, 23, team[g.color(id)], 0, 129);
     if (active) {
         box({1218, y + 12, 135, 35}, 16, gold);
         text(id != self() ? tr("行动中", "Playing") : tr("你的回合", "Your turn"), 1286, y + 28, 17, ink, .5f,
@@ -155,10 +184,11 @@ std::string Table::caption(const Entry& e) const {
     case Event::Licensed: return who + tr(" 竞得", " won ") + hubName(i) + "  " + value;
     case Event::Commission: return who + tr(" 取得分成 ", " earns fees ") + value;
     case Event::TransitNews: return std::string(trafficNews[i](g.english));
+    case Event::Rescued: return who + tr(" 获得援助 ", " received help ") + value;
     case Event::Extension: return who + tr(" 货单延长一回合", " deadline extended");
     case Event::Start:
         return tr("新对局开始，每人获得 ", "Starting cash  ") +
-               cash(g.traffic() ? g.journey.map->plan.startCash : 15000);
+               cash(g.hasPlan() ? g.journey.map->plan.startCash : 15000);
     case Event::Roll: return who + tr("掷出 ", " rolled ") + number(i) + " + " + number(e.amount);
     case Event::Salary: return who + tr("经过起点  +", " passed Start  +") + value;
     case Event::Buy: return who + tr("买下了", " bought ") + where() + "  " + value;
@@ -219,7 +249,7 @@ std::string Table::caption(const Entry& e) const {
     case Event::News: return std::string(headlines[i](g.english));
     case Event::Perk: return who + tr("获得特性奖励 ", " collects ") + value;
     case Event::Stayed: return who + tr("停在", " stayed in ") + where();
-    case Event::Limit: return name(i) + tr("赢得限时赛 ", " wins the sprint ") + value;
+    case Event::Limit: return name(i) + tr(" 赢得比赛 ", " wins the game ") + value;
     case Event::Out: return who + tr("宣告破产", " went bankrupt");
     }
     return {};
@@ -249,7 +279,8 @@ void Table::feed(bool expanded) {
         const int i = row++;
         const float y = expanded ? 198.f + i * 45 : 758.f + i * 30;
         if (expanded && i % 2 == 0) box({x - 15, y - 19, 766, 41}, 11, rgb(0xf3ebdc));
-        icon(Dot, x + 4, y, 10, 0, e.type == Event::Start || e.type == Event::Draw ? gold : team[e.player]);
+        icon(Dot, x + 4, y, 10, 0,
+             e.type == Event::Start || e.type == Event::Draw ? gold : team[g.color(e.player)]);
         text(tr("第 ", "D") + number(e.day) + tr(" 天", ""), x + 19, y - 1, expanded ? 18 : 15, grey, 0, 65);
         text(caption(e), x + (expanded ? 121 : 88), y - 1, expanded ? 21 : 17, expanded || !i ? ink : grey, 0,
              expanded ? 600.f : 329.f);

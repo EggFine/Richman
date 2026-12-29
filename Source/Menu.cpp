@@ -10,6 +10,7 @@ void Table::openMenu(bool hasSave) {
         const auto root = be::basePath() / "Assets";
         r.loadImage("coast", root / "Seaside.png");
         menuLoaded = true;
+        accessPrefs(false);
         loadReplay();
         loadRoomReplay();
         if (!file.empty()) {
@@ -83,7 +84,14 @@ void Table::newGame() {
     tape = {};
     tapeFull = false;
     fresh.difficulty = challenge;
-    if (mode > 0 && transitEnabled) fresh.enableTraffic(routePlan);
+    if (familySetup) {
+        if (!fresh.configure(settings, routePlan)) {
+            saveFailed = true;
+            return;
+        }
+        for (int i = 1; i < seats; ++i) fresh.players[i].bot = computer[i];
+    } else if (mode > 0 && transitEnabled)
+        fresh.enableTraffic(routePlan);
     fresh.english = g.english;
     fresh.muted = g.muted;
     fresh.pace = g.pace;
@@ -93,6 +101,8 @@ void Table::newGame() {
     resetView();
     remember();
     checkpoint();
+    announce();
+    transfer();
 }
 
 void Table::startSession() {
@@ -191,11 +201,11 @@ void Table::menu() {
     if (resumable) control({92, 323, 435, 86}, Resume, 0, tr("继续游戏", "Continue"), gold, House);
     const float y = resumable ? 432.f : 369.f;
     const float h = resumable ? 73.f : 83.f;
-    control({92, y, 435, h}, Solo, 1, resumable ? tr("单人新局", "New game") : tr("开始游戏", "Play solo"),
+    control({92, y, 435, h}, Solo, 1, resumable ? tr("本地新局", "New game") : tr("开始游戏", "Start game"),
             resumable ? paper : gold, House);
     control({92, y + h + 23, 435, h}, Multiplayer, 2, tr("局域网联机", "LAN game"), rgb(0x1775da), Car);
     const float last = y + 2 * h + 47;
-    control({92, last, 209, 62}, Help, 3, tr("玩法说明", "Rules"), paper, Book, true);
+    control({92, last, 209, 62}, Help, 3, tr("游戏百科", "Guide"), paper, Book, true);
     control({319, last, 208, 62}, Options, 4, tr("游戏设置", "Settings"), paper, Gear, true);
     const auto topButton = [&](float x, Action action, int symbol) {
         const Rect area{x - 29, 21, 58, 58};
@@ -206,13 +216,15 @@ void Table::menu() {
         icon(Dot, x, 50, 54, 0, over ? gold : paper);
         icon(symbol, x, 50, 31, 0, ink);
     };
+    button({92, last + 80, 209, 53}, tr("同屏多人", "Pass & play"), Couch, rgb(0x87e1cc), true, 0, 20);
+    button({319, last + 80, 208, 53}, tr("新手教学", "Tutorial"), Learn, gold, true, 0, 20);
     if (tape.size() > 1)
-        button({92, 729, 209, 49}, tr("单机回放   V", "Solo replay   V"), Replay, ice, true, 0, 18);
+        button({92, 813, 209, 49}, tr("单机回放   V", "Solo replay   V"), Replay, ice, true, 0, 18);
     if (lanTape.size() > 1)
-        button({319, 729, 208, 49}, tr("联机回放   J", "LAN replay   J"), NetworkReplay, ice, true, 0, 18);
+        button({319, 813, 208, 49}, tr("联机回放   J", "LAN replay   J"), NetworkReplay, ice, true, 0, 18);
     button({1034, 25, 182, 49}, tr("城市图鉴   B", "Collection   B"), OpenCollection, paper, true, 0, 18);
     box({35, 27, 194, 44}, 18, rgb(0x0f3751, 216));
-    text(tr("9.0   大交通时代", "9.0   In transit"), 132, 48, 18, gold);
+    text(tr("9.1   欢乐家庭", "9.1   Family time"), 132, 48, 18, gold);
     topButton(1265, Mute, g.muted ? Silent : Volume);
     topButton(1340, Quit, Cross);
 }
