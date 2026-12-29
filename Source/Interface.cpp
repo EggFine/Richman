@@ -201,6 +201,7 @@ void Table::changed(const Game& before) {
         const auto& old = before.deeds[i];
         const auto& d = g.deeds[i];
         if (d.owner >= 0 && (old.owner != d.owner || old.level < d.level || old.use != d.use)) {
+            upgrading = old.owner == d.owner && old.level < d.level;
             buildPlot = i;
             buildTime = 0;
         }
@@ -253,6 +254,8 @@ void Table::tick(float seconds) {
         cityClock += seconds * (replaying() ? rate : 1);
         buildTime = std::min(1.f, buildTime + seconds * (replaying() ? rate : 1) / 1.23f);
     }
+    director.frame.upgrade = upgrading;
+    director.frame.highQuality = highQuality;
     if (!cityMode) {
         if (audio) audio->flat();
         return;
@@ -320,6 +323,10 @@ bool Table::clickable() const {
 void Table::click(Point at) {
     pointer(at);
     dragX = -1;
+    if (page() == Page::Collection && Rect{167, 191, 607, 494}.contains(at)) {
+        dragX = at.x;
+        return;
+    }
     if (replaying() && at.x >= 918 && at.x <= 1363 && at.y >= 752 && at.y <= 794) {
         scrub(at);
         return;
@@ -601,9 +608,29 @@ void Table::key(SDL_Keycode k) {
         if (k == SDLK_F) replayAction(ReplayRate, 0);
         return;
     }
+    if (k == SDLK_F8 && (page() == Page::Board || page() == Page::Settings)) {
+        act(Quality);
+        return;
+    }
     if (page() == Page::Menu) {
         menuKey(k);
         return;
+    }
+    if (page() == Page::Collection) {
+        const int count = architecture ? 6 : 8;
+        if (k == SDLK_LEFT || k == SDLK_RIGHT) {
+            act(CollectionItem, (specimen + count + (k == SDLK_LEFT ? -1 : 1)) % count);
+            return;
+        }
+        if (k == SDLK_TAB) {
+            act(CollectionMode, architecture ? 0 : 1);
+            return;
+        }
+        if (k == SDLK_W) {
+            act(CollectionLight);
+            return;
+        }
+        if (k != SDLK_ESCAPE) return;
     }
     if (page() == Page::Quit && k == SDLK_RETURN) {
         act(Confirm);

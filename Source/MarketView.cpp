@@ -100,6 +100,18 @@ void Table::submit(Order order) {
 
 void Table::marketAction(Action a, int v) {
     switch (a) {
+    case OpenCollection: show(Page::Collection); break;
+    case CollectionItem:
+        specimen = v;
+        azimuth = -.65f;
+        break;
+    case CollectionMode:
+        architecture = v == 1;
+        specimen = 0;
+        azimuth = -.65f;
+        break;
+    case CollectionLight: nightPreview = !nightPreview; break;
+    case CollectionLevel: sampleLevel = std::clamp(sampleLevel + v, 0, maxLevel); break;
     case Store: openMarket(Page::Shop); break;
     case Barter: openMarket(Page::Negotiation); break;
     case Develop: openMarket(Page::Business); break;
@@ -176,6 +188,11 @@ void Table::marketAction(Action a, int v) {
         break;
     case DeedCycle: property = cycleDeed(self(), property, v, false); break;
     case Zone: submit({Move::Develop, property, 0, {v}}); break;
+    case Quality:
+        highQuality = !highQuality;
+        director.frame.highQuality = highQuality;
+        saveView();
+        break;
     case SmartView:
         if (!online() || lan.owner()) smart = !smart;
         break;
@@ -298,7 +315,7 @@ void Table::defenseView() {
     const int i = g.position();
     const auto cost = g.due();
     panel({353, 167, 694, 559}, tr("过路费", "Rent due"), House, false);
-    models.building(r, g.deeds[i].level, {520, 382 + slide}, 221, -.52f + .30f * std::sin(time));
+    models.building(r, g.deeds[i].level, {520, 382 + slide}, 221, -.52f + .30f * std::sin(time), g.deeds[i].use);
     text(tileName(i), 828, 330, 32);
     text(name(g.deeds[i].owner), 828, 386, 21, team[g.deeds[i].owner]);
     text(cash(cost), 828, 450, 32, red);
@@ -350,7 +367,8 @@ void Table::dealView() {
         text(card > 0 ? products[card - 1].name(g.english) : tr("无道具", "No item"), x + 80, 446, 20, ink, 0);
         icon(Coin, x + 49, 494, 32);
         text(cash(std::max<Money>(0, paying)), x + 80, 494, 21, ink, 0);
-        if (lot >= 0) models.building(r, g.deeds[lot].level, {x + 342, 465 + slide}, 108, -.48f);
+        if (lot >= 0)
+            models.building(r, g.deeds[lot].level, {x + 342, 465 + slide}, 108, -.48f, g.deeds[lot].use);
     }
     if (writing) {
         button({246, 559, 210, 52}, tr("切换道具", "Cycle item"), OfferPart, ice, true, 2, 19);
@@ -401,7 +419,7 @@ void Table::businessView() {
     const auto& d = g.deeds[property];
     button({260, 211, 76, 64}, "<", DeedCycle, ice, true, -1);
     button({1064, 211, 76, 64}, ">", DeedCycle, ice, true, 1);
-    models.building(r, d.level, {448, 257 + slide}, 162, -.45f + .28f * std::sin(time));
+    models.building(r, d.level, {448, 257 + slide}, 162, -.45f + .28f * std::sin(time), d.use);
     text(tileName(property) + "   " + std::string(developments[int(d.use)].name(g.english)), 566, 205, 30, ink, 0,
          459);
     text(tr("租金  ", "Rent  ") + cash(g.rent(property)) + "      " + tr("现金  ", "Cash  ") +

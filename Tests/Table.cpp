@@ -1,6 +1,8 @@
 #include "Table.hpp"
 #include <SDL3/SDL_main.h>
 #include <fstream>
+#include <algorithm>
+#include <chrono>
 #include <iostream>
 #include <thread>
 #include <stdexcept>
@@ -134,10 +136,30 @@ struct Harness {
         };
         if (city) {
             table.openMenu(true);
+            render(25);
+            table.key(SDLK_B);
+            CHECK(table.page() == Page::Collection);
+            render(44);
+            table.click({462, 421});
+            for (int i = 0; i < 30; ++i) {
+                table.scrub({462.f - i * 8.f, 421});
+                render(1);
+            }
+            table.key(SDLK_RIGHT);
+            render(24);
+            table.key(SDLK_TAB);
             render(29);
+            table.key(SDLK_RIGHT);
+            render(24);
+            table.key(SDLK_RIGHT);
+            table.key(SDLK_W);
+            render(29);
+            table.key(SDLK_ESCAPE);
+            render(10);
             table.key(SDLK_RETURN);
             render(22);
             table.key(SDLK_C);
+            table.key(SDLK_F8);
             render(92);
             CHECK(table.inCity());
             table.key(SDLK_RIGHT);
@@ -313,6 +335,72 @@ struct Harness {
         CHECK(rentTable.state().phase == Phase::Ending && !rentTable.state().current().shields);
     }
 
+    void cityBenchmark(bool hq) {
+        using Clock = std::chrono::steady_clock;
+        for (int run = 0; run < 3; ++run) {
+            Game g(83, 0, 6, 1, true, true, true);
+            g.day = 13;
+            for (int i = 1; i < g.count(); ++i) g.players[i].space = i * 4;
+            g.deeds[1] = {0, 1, false, Use::Shop};
+            g.deeds[8] = {1, 2, false, Use::Factory};
+            g.deeds[16] = {2, 4, false, Use::Landmark};
+            g.deeds[23] = {3, 3, false, Use::Hotel};
+            g.deeds[26] = {4, 5, false, Use::Bank};
+            CHECK(g.shop(0) && g.use(0, 5));
+            Table t(renderer, g);
+            t.key(SDLK_C);
+            if (hq) t.key(SDLK_F8);
+            for (int i = 0; i < 18; ++i) {
+                t.tick(.14f);
+                t.draw();
+                renderer.present();
+            }
+            t.key(SDLK_SPACE);
+            std::vector<double> samples;
+            for (int j = 0; j < 120; ++j) {
+                const auto start = Clock::now();
+                t.tick(1.f / 15);
+                t.draw();
+                renderer.present();
+                samples.push_back(std::chrono::duration<double, std::milli>(Clock::now() - start).count());
+            }
+            CHECK(t.state().phase == Phase::Offer);
+            std::ranges::sort(samples);
+            std::cout << "pass=" << run + 1 << " median=" << samples[59] << " p99=" << samples[118] << " ms"
+                      << std::endl;
+        }
+    }
+    void gallery() {
+        Table t(renderer, Game(84));
+        t.openMenu(false);
+        frame(t, "menu84");
+        click(t, 1117, 45);
+        CHECK(t.page() == Page::Collection);
+        for (int i = 0; i < 8; ++i) {
+            if (i) t.key(SDLK_RIGHT);
+            if (i == 0 || !shots.empty()) frame(t, "driver-" + std::to_string(i));
+        }
+        t.key(SDLK_TAB);
+        for (int i = 0; i < 6; ++i) {
+            if (i) t.key(SDLK_RIGHT);
+            if (i == 0 || !shots.empty()) frame(t, "property-" + std::to_string(i));
+        }
+        click(t, 1152, 632);
+        t.key(SDLK_W);
+        frame(t, "night-spire");
+        t.key(SDLK_ESCAPE);
+        CHECK(t.page() == Page::Menu);
+        Game eight(84, 1, 8, 1, true, true, true);
+        Table parking(renderer, eight);
+        parking.key(SDLK_C);
+        parking.tick(.75f);
+        frame(parking, "eight-cars");
+        const auto saved = parking.state().save();
+        parking.key(SDLK_F8);
+        parking.tick(.24f);
+        frame(parking, "eight-hq");
+        CHECK(parking.state().save() == saved);
+    }
     void cityPlay() {
         Game test(128, 0, 6, 1, true, true, true);
         test.day = 13;
@@ -327,6 +415,9 @@ struct Harness {
         t.key(SDLK_C);
         t.tick(3);
         CHECK(t.inCity() && t.page() == Page::Board);
+        frame(t, "standard");
+        t.key(SDLK_F8);
+        t.tick(.11f);
         frame(t, "overview");
         if (!shots.empty()) {
             for (int route = 1; route <= 2; ++route) {
@@ -881,8 +972,18 @@ struct Harness {
 
 int main(int argc, char** argv) try {
     Harness test(argc > 2 && std::string_view(argv[2]) == "--small");
+    if (argc == 2 &&
+        (std::string_view(argv[1]) == "--benchmark-city" || std::string_view(argv[1]) == "--benchmark-hq")) {
+        test.cityBenchmark(std::string_view(argv[1]) == "--benchmark-hq");
+        return 0;
+    }
     if (argc == 2 && std::string_view(argv[1]) == "--campaign") {
         test.campaign();
+        return 0;
+    }
+    if (argc == 2 && std::string_view(argv[1]) == "--city-art") {
+        test.gallery();
+        test.cityPlay();
         return 0;
     }
     if (argc > 1) {
@@ -901,7 +1002,11 @@ int main(int argc, char** argv) try {
         test.marketReel(true);
         return 0;
     }
-    test.cityPlay();
+    if (!test.shots.empty()) {
+        test.gallery();
+        test.cityPlay();
+    }
+    if (argc > 2 && std::string_view(argv[2]) == "--street") return 0;
     test.expansion();
     test.title();
     test.pacing();

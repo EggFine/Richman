@@ -84,7 +84,8 @@ enum class Page {
     Defense,
     Business,
     Editor,
-    Bulletin
+    Bulletin,
+    Collection
 };
 enum class Action {
     Home,
@@ -169,6 +170,7 @@ enum class Action {
     CityPlot,
     FollowCity,
     OrbitHome,
+    Quality,
     Daylight,
     CityZoom,
     EditBoard,
@@ -181,7 +183,12 @@ enum class Action {
     ReadNews,
     Counter,
     Difficulty,
-    ViewChoice
+    ViewChoice,
+    OpenCollection,
+    CollectionItem,
+    CollectionMode,
+    CollectionLevel,
+    CollectionLight
 };
 struct Button {
     Action action;
@@ -281,6 +288,7 @@ class Table {
     CityDirector director;
     float cityClock{}, buildTime = 1;
     int buildPlot = -1;
+    bool upgrading{}, highQuality{};
     void simulate(float seconds);
     void toggleCity();
     void cityPanel();
@@ -324,6 +332,10 @@ class Table {
     void setProduct(int index);
     void openMarket(Page next);
     void cityView();
+    void collection();
+    int specimen{}, sampleLevel = 2;
+    bool architecture{}, nightPreview{};
+    float azimuth = -.64f;
     void editorView();
     be::Replay tape;
     std::optional<be::Replay> soloTape;

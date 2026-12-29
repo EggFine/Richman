@@ -70,7 +70,9 @@ void CityDirector::update(const Game& g, float seconds, float clock, float progr
         const bool wide = f.overview || intro || g.phase == Phase::Over;
         const auto center = closeup ? mix(f.driver, plotPoint(f.focus, g.size()), .64f) : f.driver;
         lens.target = wide ? vec3(0, -2.12f, 0) : mix(center, vec3(0), rolling ? .48f : .20f) + vec3(0, .18f, 0);
-        lens.elevation = wide ? .72f : rolling ? 1.06f : moving ? .81f : .63f;
+        // Gain clearance over near-side rooftops while settling on a deed.
+        const float elevation = closeup ? std::min(1.12f, .884f + .055f * g.deeds[here].level) : .753f;
+        lens.elevation = wide ? .72f : rolling ? 1.06f : moving ? .81f : elevation;
         lens.halfHeight = std::clamp((wide      ? 13.25f
                                       : rolling ? 7.9f
                                       : closeup ? 4.18f
@@ -114,8 +116,12 @@ int CityDirector::pick(const Game& g, vec2 point) const {
         box(.08f, {scale, .10f, .85f * scale});
         if (g.city(i)) {
             const auto& deed = g.deeds[i];
-            float h = scale * (deed.owner < 0 ? .56f : deed.level < 1 ? 1.06f : deed.level < 3 ? 1.56f : 1.93f);
-            box(.15f + h * .5f, {.50f * scale, h * .5f, .44f * scale});
+            const float footprint = (deed.owner < 0 ? .48f : .89f) * scale;
+            const float height = footprint * std::max(.74f, 1.f - .052f * deed.level);
+            const float h = height * (1.085f + .36f * deed.level);
+            box(.14f + h * .5f, {.683f * footprint, h * .5f, .491f * footprint});
+            if (deed.use == Use::Factory || deed.use == Use::Landmark)
+                box(.14f + h + .18f * height, {.34f * footprint, .24f * height, .30f * footprint});
         }
     }
     return best;

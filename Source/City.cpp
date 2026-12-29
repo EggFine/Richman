@@ -77,7 +77,8 @@ void Table::editorView() {
 void Table::saveView() {
     if (file.empty()) return;
     try {
-        be::writeFileReplacing(file.parent_path() / "view.txt", preferCity ? "3D" : "2D");
+        be::writeFileReplacing(file.parent_path() / "view.txt",
+                               std::string(preferCity ? "3D" : "2D") + (highQuality ? " HQ" : " Std"));
     } catch (const std::exception&) {
         saveFailed = true;
     }
@@ -150,7 +151,7 @@ void Table::cityView() {
     const bool dice = g.phase == Phase::Rolled || g.phase == Phase::Rolling;
     int pointed =
         page() == Page::Board && !replaying() && safe.contains(mouse) ? director.pick(g, {mouse.x, mouse.y}) : -1;
-    if (pointed < 0) pointed = director.selected;
+    if (director.selected >= 0) pointed = director.selected;
     if (pointed >= g.size()) pointed = -1;
     if (!dice) {
         for (int i = 0; i < g.size(); ++i) {
@@ -159,7 +160,9 @@ void Table::cityView() {
             if (!safe.contains(q) || focus) continue;
             if (g.city(i) && f.overview && director.magnification >= .95f) {
                 const auto namePos = project(plotPoint(i, g.size(), 8.21f) + glm::vec3(0, .39f, 0));
-                if (Rect{60, 120, 724, 538}.contains(namePos)) {
+                const auto badge = project(f.driver + glm::vec3(0, 1.56f, 0));
+                if (Rect{60, 120, 724, 538}.contains(namePos) &&
+                    std::hypot(namePos.x - badge.x, namePos.y - badge.y + 22) > 61.f) {
                     const float w = g.english ? 68.f : 44.f;
                     box({namePos.x - w / 2, namePos.y - 10, w, 20}, 8, rgb(0x0d2945, 224));
                     text(tileName(i), namePos.x, namePos.y - 1, 14, paper, .5f, w - 6);
@@ -171,7 +174,8 @@ void Table::cityView() {
             }
         }
         const auto driver = project(f.driver + glm::vec3(0, 1.56f, 0));
-        if (safe.contains(driver) && (!f.moving || g.phase != Phase::Walking)) {
+        if (safe.contains(driver) &&
+            (f.overview || !director.follow || g.phase == Phase::Ready || g.phase == Phase::Trading)) {
             const float bounce = std::sin(cityClock * 4) * 3;
             icon(Dot, driver.x, driver.y - 22 + bounce, 48, 0, navy);
             icon(Dot, driver.x, driver.y - 22 + bounce, 42, 0, team[g.turn]);
@@ -226,6 +230,8 @@ void Table::cityView() {
         button({744, 40, 117, 50}, tr("2D 棋盘", "2D board"), CityView, ink, true, 0, 17);
         button({804, 261, 57, 52}, "+", CityZoom, paper, true, 1, 26);
         button({804, 326, 57, 52}, "-", CityZoom, paper, true, -1, 26);
+        button({804, 459, 57, 46}, highQuality ? tr("精细", "HQ") : tr("标准", "Std"), Quality,
+               highQuality ? gold : paper, true, 0, 15);
         button({804, 391, 57, 54}, tr("复位", "Reset"), OrbitHome, paper, true, 0, 15);
         button({36, 284, 54, 53}, "<", RotateCity, paper, true, -1);
         button({36, 352, 54, 53}, ">", RotateCity, paper, true, 1);

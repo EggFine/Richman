@@ -1,4 +1,4 @@
-# 大富翁 Richman 8.3
+# 大富翁 Richman 8.4
 
 [![Windows 构建](https://github.com/EggFine/Richman/actions/workflows/desktop.yml/badge.svg?branch=main)](https://github.com/EggFine/Richman/actions/workflows/desktop.yml)
 [![最新版本](https://img.shields.io/github/v/release/EggFine/Richman)](https://github.com/EggFine/Richman/releases/latest)
@@ -11,6 +11,18 @@
 [版本说明与 SHA-256 校验文件](https://github.com/EggFine/Richman/releases/latest) | [在线游玩 v5 网页遗产版](https://eggfine.github.io/Richman/) | [遗产版源码](Web/)
 
 ![经典环线的微缩城市与道路](Docs/City.png)
+
+## 8.4 滨水街区
+
+在主菜单按 **B** 打开「城市图鉴」。拖动旋转模型，按左右键换款式，Tab 切换座驾和地产，W 切换昼夜。建筑还可以逐级预览。
+
+| 阿柴的海湾跑车 | 挑高门厅与临街阳台 |
+| --- | --- |
+| ![座驾图鉴](Docs/Driver.png) | ![酒店图鉴](Docs/Hotel.png) |
+
+八个角色各有坐姿、表情与座驾。住宅、商场、酒店、银行、工厂和地标分别有独立门面、楼层和屋顶。升级时保留已有楼层。三张地图加入拱桥、河岸、街灯、长椅、树池与行人，夜幕降临后窗户亮起。
+
+按 **F8** 或在设置中切换标准与精细。标准档优先保持流畅，精细档提高城市渲染分辨率，并在支持的 D3D11 设备上开启四倍多重采样。软件渲染使用简化光照和投影。画质与镜头选择只保存在本机。
 
 ## 在城市里玩完一局
 
@@ -103,7 +115,7 @@
 
 ## 局域网
 
-1. 所有人运行相同的 8.3 版。房主按 N，选地图、赛制、玩法和总席位数，可设置最多 8 位数字的房间码。创建房间后，等待朋友加入。
+1. 所有人运行相同的 8.4 版。房主按 N，选地图、赛制、玩法和总席位数，可设置最多 8 位数字的房间码。创建房间后，等待朋友加入。
 2. 客机可以点「发现局域网房间」选择地址，或手动输入房主 IPv4。有房间码时先填写，再加入或旁观。最多 8 个玩家席位，另支持最多 8 个只读观众。
 3. 至少两名真人连接后可开局，未坐满的席位由 AI 补齐。开局后可加入观战，新玩家不能替换 AI。
 4. 房主负责掷骰、计时、结算和同步。拍卖、交易和付租选择设有 45 秒时限。超时按弃标、拒绝交易或优先使用减免处理。打开菜单时联机时钟仍在走。
@@ -147,7 +159,9 @@
 
 需要 C++23、Windows SDK、CMake 3.28 或更新版、Ninja 和 Git。已配置 MSVC x64 的终端可直接运行 `Run.cmd` 或 `Run.cmd debug`。首次配置会下载缺失的依赖。
 
-CMake 默认从 GitHub 直接获取 [bEngine `0e17f04`](https://github.com/EggFine/bEngine/commit/0e17f04d45a53df9cdc5548aa4293fa9624ca49a)。若要联调本地引擎，配置时传入 `-DBENGINE_ROOT=D:/path/to/bEngine`。传入 `-DBENGINE_ROOT=` 可恢复默认依赖。
+CMake 默认从 GitHub 直接获取 [bEngine `45ead51`](https://github.com/EggFine/bEngine/commit/45ead512fd31e1e17f845e6935bf18489db11014)。若要联调本地引擎，配置时传入 `-DBENGINE_ROOT=D:/path/to/bEngine`。传入 `-DBENGINE_ROOT=` 可恢复默认依赖。
+
+[Harbor.cpp](Source/Harbor.cpp) 使用 `bEngine::Assets` 在准备棋盘时加载 [Harbor.glb](Assets/Harbor.glb) 和水上飞机。模型库由 [Blender 脚本](Tools/Harbor.py) 制作，包含 64 个独立部件及对应的远景版本。参见[美术与验证记录](Docs/VisualPlan.md)。
 
 ```powershell
 cmake --preset release
@@ -169,7 +183,7 @@ cmake --install out/build/release --prefix out/Richman-win64
 
 ## 素材与许可
 
-主菜单和棋盘海滨插画由内置 imagegen 工具生成，[美术记录](Tools/Art.md) 保留了提示词。角色、建筑、骰子、列车和海岛为代码生成的三维网格。水上飞机 [Skyliner.gltf](Assets/Skyliner.gltf) 是为本项目制作的原创低多边形模型，采用仓库的 [LICENSE](LICENSE)。配乐与音效由 OpenAI Sound 生成并剪辑混音。图标源文件为 [Pieces.cjs](Tools/Pieces.cjs)。标题字由 [Wordmark.cjs](Tools/Wordmark.cjs) 生成。重建标题和图标需要 `@resvg/resvg-js@2.6.2`。
+主菜单和棋盘海滨插画由内置 imagegen 工具生成，[美术记录](Tools/Art.md) 保留了提示词。角色座驾和街区建筑为本项目原创 Blender 模型，适用仓库的 [LICENSE](LICENSE)。骰子、列车和海岛由代码生成。水上飞机 [Skyliner.gltf](Assets/Skyliner.gltf) 是为本项目制作的原创低多边形模型，采用仓库的 [LICENSE](LICENSE)。配乐与音效由 OpenAI Sound 生成并剪辑混音。图标源文件为 [Pieces.cjs](Tools/Pieces.cjs)。标题字由 [Wordmark.cjs](Tools/Wordmark.cjs) 生成。重建标题和图标需要 `@resvg/resvg-js@2.6.2`。
 
 修改文字后，可安装 Python 的 fontTools，运行 `python Tools/Font.py path/to/NotoSansSC.ttf` 重建字形子集。脚本使用本地 bEngine 的 `Tools/SubsetFont.py`，引擎不在同级时设置环境变量 `BENGINE_ROOT`。
 

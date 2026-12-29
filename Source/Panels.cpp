@@ -7,6 +7,7 @@ using enum Action;
 
 void Table::dialog() {
     switch (page()) {
+    case Page::Collection: collection(); break;
     case Page::Ranking: ranking(); break;
     case Page::Quit:
         frame({394, 298, 612, 304}, 27, paper, 9);
@@ -368,7 +369,7 @@ void Table::detailsView() {
                       : g.district(selected, d.owner) ? tr("   街区加成", "   District bonus")
                                                       : ""),
                  800, 371, 17, green, .5f, 314);
-        models.building(r, d.level, {518, 420 + slide}, 212, -.6f + time * .51f);
+        models.building(r, d.level, {518, 420 + slide}, 212, -.6f + time * .51f, d.use);
         const std::string labels[]{tr("地价", "Land price"), tr("租金", "Rent"), tr("升级后租金", "Next rent")};
         const std::string values[]{cash(t.price),
                                    d.mortgaged ? tr("已抵押", "Mortgaged") : cash(g.rent(selected)),
@@ -463,7 +464,9 @@ void Table::optionsView() {
         button({772, 505, 148, 55}, smart ? tr("AI 简看", "Brief AI") : tr("AI 全程", "Full AI"), SmartView,
                smart ? gold : ice, !online() || lan.owner(), 0, 18);
         text(tr("回合速度", "Turn speed"), 417, 433, 21, ink, 0);
-        button({640, 410, 343, 45}, paceLabel(), Speed, ice, !online() || lan.owner());
+        button({839, 410, 144, 45}, highQuality ? tr("精细画质", "High") : tr("标准画质", "Standard"), Quality,
+               highQuality ? gold : ice, true, 0, 17);
+        button({640, 410, 183, 45}, paceLabel(), Speed, ice, !online() || lan.owner());
         const Label hints[]{{"放慢掷骰和移动，留出时间查看每步结果", "Longer rolls, moves and result pauses"},
                             {"以适中速度自动推进回合", "Automatic turns at a moderate pace"},
                             {"加快动画与等待，适合多人对局", "Shorter waits and faster animation"},

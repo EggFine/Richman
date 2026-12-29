@@ -150,7 +150,7 @@ void Table::effects() {
         const float ease = 1 - std::pow(1 - u, 3.f);
         const float x = std::lerp(260.f, target.x, ease),
                     y = std::lerp(499.f, target.y, ease) - 106 * u * (1 - u);
-        if (u < 1) models.building(r, d.level, {x, y}, 115 - 72 * ease);
+        if (u < 1) models.building(r, d.level, {x, y}, 115 - 72 * ease, 0, d.use);
         particles(target, (t - .36f) * 1.63f, 26);
     }
     if (flash > 0 && page() == Page::Board) {

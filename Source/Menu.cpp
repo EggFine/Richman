@@ -15,7 +15,11 @@ void Table::openMenu(bool hasSave) {
         if (!file.empty()) {
             try {
                 const auto view = file.parent_path() / "view.txt";
-                if (fs::exists(view)) preferCity = be::readFile(view, 8) == "3D";
+                if (fs::exists(view)) {
+                    const auto pref = be::readFile(view, 8);
+                    preferCity = pref.starts_with("3D");
+                    highQuality = pref.ends_with(" HQ");
+                }
                 cityMode = hasSave && preferCity && g.advanced;
                 if (fs::exists(view) && hasSave) cityMode = preferCity;
             } catch (const std::exception&) {
@@ -104,6 +108,10 @@ void Table::startSession() {
 }
 
 void Table::menuKey(SDL_Keycode k) {
+    if (k == SDLK_B) {
+        act(OpenCollection);
+        return;
+    }
     if (k == SDLK_V) {
         act(Replay);
         return;
@@ -202,6 +210,7 @@ void Table::menu() {
         button({92, 729, 209, 49}, tr("单机回放   V", "Solo replay   V"), Replay, ice, true, 0, 18);
     if (lanTape.size() > 1)
         button({319, 729, 208, 49}, tr("联机回放   J", "LAN replay   J"), NetworkReplay, ice, true, 0, 18);
+    button({1034, 25, 182, 49}, tr("城市图鉴   B", "Collection   B"), OpenCollection, paper, true, 0, 18);
     topButton(1265, Mute, g.muted ? Silent : Volume);
     topButton(1340, Quit, Cross);
 }

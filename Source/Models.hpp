@@ -1,9 +1,10 @@
 #pragma once
 #include "Game.hpp"
-#include "City.hpp"
-#include "Assets/ModelCache.hpp"
+#include "Harbor.hpp"
 #include "Renderer/Layer3D.hpp"
 #include "Renderer/Renderer2D.hpp"
+#include <memory>
+#include <unordered_map>
 
 namespace rich {
 class Models {
@@ -11,22 +12,26 @@ class Models {
     void load(be::Renderer2D&);
     void card(be::Renderer2D&, bool fate, float t, float offset);
     void roll(be::Renderer2D&, Dice face, float phase, float time);
-    void building(be::Renderer2D&, int level, be::Point2D center, float size, float turn = 0);
+    void building(be::Renderer2D&, int level, be::Point2D center, float size, float turn = 0,
+                  Use use = Use::Home);
     void token(be::Renderer2D&, int id, be::Point2D center, float size, float angle = 0);
     void city(be::Renderer2D&, const Game&, const CityFrame&);
+    void exhibit(be::Renderer2D&, be::Rect2D bounds, int id, bool architecture, int level, float angle,
+                 float clock, bool night, bool high);
     void coin(be::Renderer2D&, be::Point2D center, float size, float angle = 0);
 
   private:
-    std::array<be::Mesh, 6> houses, litHouses;
-    std::array<be::Mesh, maxPlayers> figures;
-    be::Mesh islandBase, lot, marker, train, boat, motor, lamp, canopy, tower, facade, chimney, beacon;
-    be::Mesh pedestrian, flag, plank, wheel, roadBlock, spark, foam, shadow, parkTree, pier, worker;
-    std::array<be::Mesh, maxPlayers> rides;
+    be::Mesh islandBase, lot, marker, train, boat, reflection, motor, flag, roadBlock, spark, foam, shadow, pier;
     std::array<be::Mesh, 3> landmarks;
-    be::Mesh palm;
-    be::ModelCache cache;
-    const be::Mesh* aircraft{};
+    std::shared_ptr<const be::Mesh> aircraft;
     be::scene::Stage stage;
+    struct Bounds {
+        glm::vec3 center, half;
+    };
+    std::unordered_map<const be::Mesh*, Bounds> bounds;
+    std::vector<be::Model3D> visible;
+    void gather(const be::scene::View&, glm::vec3 sun, bool high);
+    Harbor harbor;
     bool cityGpu{};
     glm::mat4 lastView{1};
     float cityClock = -1;
@@ -39,5 +44,7 @@ class Models {
     bool rolling{};
     float yaw = -10;
     int lastLevel = -1;
+    Use lastUse = Use::Home;
+    std::array<bool, 36> thumbnails{};
 };
 } // namespace rich

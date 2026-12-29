@@ -5,8 +5,6 @@ namespace rich {
 using enum Action;
 
 std::string Table::name(int i) const {
-    constexpr Label actors[]{{"阿柴", "Shiba"}, {"猫老板", "Boss Cat"}, {"小青蛙", "Froggy"}, {"紫兔", "Bunny"},
-                             {"橘虎", "Tiger"}, {"胖达", "Panda"},      {"小桃", "Peach"},    {"棕熊", "Bear"}};
     if (!observer() && i == self()) return tr("你", "You");
     if (g.players[i].bot) return std::string(actors[i](g.english));
     return tr("玩家 ", "Player ") + number(i + 1);

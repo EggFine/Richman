@@ -1,4 +1,4 @@
-# Richman 8.3
+# Richman 8.4
 
 [![Windows build](https://github.com/EggFine/Richman/actions/workflows/desktop.yml/badge.svg?branch=main)](https://github.com/EggFine/Richman/actions/workflows/desktop.yml)
 [简体中文](README.md)
@@ -10,6 +10,16 @@ A property trading board game built with [bEngine](https://github.com/EggFine/bE
 [Release notes and SHA-256 checksum](https://github.com/EggFine/Richman/releases/latest) | [Play the legacy web edition](https://eggfine.github.io/Richman/) | [Web source](Web/)
 
 ![Playable city board](Docs/City.png)
+
+## 8.4 Waterfront district
+
+Press **B** at the main menu to browse the eight drivers and six property types. Drag to orbit, use the arrows to change models, Tab to change categories and W to switch lighting. Preview building levels without spending game money.
+
+| Shiba's roadster | Hotel balconies and entrance |
+| --- | --- |
+| ![Driver collection](Docs/Driver.png) | ![Hotel collection](Docs/Hotel.png) |
+
+The refreshed streets feature tree canopies, streetlamps, new pedestrians, arched bridges and canal railings. Buildings now rise floor by floor. Press **F8** in play to switch between Standard and High. High increases city resolution and requests 4× multisampling on supported D3D11 devices. Software rendering retains simplified lighting and shadows.
 
 ## Play in 3D
 
@@ -58,7 +68,7 @@ Press **V** to replay your solo game or **J** at the main menu after leaving a L
 
 ## LAN
 
-Use the same 8.3 build on a trusted LAN. Press **N**, pick a map and rules, choose 2 to 8 seats and optionally set a numeric PIN. Find advertised rooms on UDP 28464 or enter the host IPv4 address on TCP 28463. Traffic is unencrypted. At least two players are needed to start. The AI fills empty seats. Up to eight additional spectators can watch without taking a seat.
+Use the same 8.4 build on a trusted LAN. Press **N**, pick a map and rules, choose 2 to 8 seats and optionally set a numeric PIN. Find advertised rooms on UDP 28464 or enter the host IPv4 address on TCP 28463. Traffic is unencrypted. At least two players are needed to start. The AI fills empty seats. Up to eight additional spectators can watch without taking a seat.
 
 The host handles rolls, timing and settlement. Sealed bids, trade responses and rent protection have a 45-second limit online. AI takes over disconnected seats. Use Rejoin in the same game process while the host and match are still active. Closing the host ends the match. LAN play leaves solo saves intact.
 
@@ -97,7 +107,9 @@ ctest --preset release
 cmake --install out/build/release --prefix out/Richman-win64
 ```
 
-CMake fetches [bEngine at `0e17f04`](https://github.com/EggFine/bEngine/commit/0e17f04d45a53df9cdc5548aa4293fa9624ca49a). Set `-DBENGINE_ROOT=D:/path/to/bEngine` to use a local checkout. The game uses the mixed 2D and 3D canvas. Its [models](Source/Models.cpp) use an optional D3D11 pass with a CPU fallback. No Vulkan SDK is required. The [camera director](Source/Director.cpp) uses `bEngine::Scene3D` for tracking, projection and picking. The [floatplane](Assets/Skyliner.gltf) is an original low-poly model for this project, covered by the [repository license](LICENSE). [Playback](Source/Playback.cpp) and [LAN](Source/Lan.cpp) integrate the engine’s timeline, replay and network modules.
+CMake fetches [bEngine at `45ead51`](https://github.com/EggFine/bEngine/commit/45ead512fd31e1e17f845e6935bf18489db11014). Set `-DBENGINE_ROOT=D:/path/to/bEngine` to use a local checkout. The game uses the mixed 2D and 3D canvas. Its [models](Source/Models.cpp) use an optional D3D11 pass with a CPU fallback. No Vulkan SDK is required. The [camera director](Source/Director.cpp) uses `bEngine::Scene3D` for tracking, projection and picking. The [floatplane](Assets/Skyliner.gltf) is an original low-poly model for this project, covered by the [repository license](LICENSE). [Playback](Source/Playback.cpp) and [LAN](Source/Lan.cpp) integrate the engine’s timeline, replay and network modules.
+
+[Harbor.cpp](Source/Harbor.cpp) uses `bEngine::Assets` to preload [Harbor.glb](Assets/Harbor.glb) and the floatplane. The [Blender source](Tools/Harbor.py) generates 64 detailed parts and their distant variants. The miniature library is original artwork covered by the [project license](LICENSE). See the [visual development notes](Docs/VisualPlan.md).
 
 The [desktop workflow](.github/workflows/desktop.yml) builds, tests and launches the packaged game. A version tag publishes the verified ZIP and checksum to GitHub Releases.
 

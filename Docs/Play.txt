@@ -1,7 +1,10 @@
-大富翁 RICHMAN 8.3
+大富翁 RICHMAN 8.4
 Windows x64
 
 请先完整解压，再双击 Richman.exe。请把 Assets 和 Licenses 文件夹留在程序旁边。
+
+城市图鉴
+主菜单点「城市图鉴」或按 B 浏览全部座驾与地产。Tab 切换分类，左右键切换模型，左键拖动旋转，W 切换昼夜。建筑页面可以预览各个等级。Esc 返回主菜单。
 
 单人游戏
 从主菜单选择“开始游戏”，选择地图、人数和赛制，其余席位由 AI 补齐。进度保存在 %APPDATA%\bEngine\Richman\game.sav，下次启动可选择“继续游戏”。
@@ -10,6 +13,7 @@ Windows x64
 新局默认启用 3D，也可以在单人开局时选择 2D。游戏中按 C 切换视角，同一局的行动者、骰点和资产保持不变。掷骰、购地、升级和拍卖在两个视角都可操作。
 左键拖动旋转，右键拖动平移，滚轮缩放。点地块，再点浮出的标签查看详情。
 X 切换跟随与自由镜头，Home 复位。W 依次切换自动昼夜、晴天、夜景、阵雨、飘雪。
+按 F8 或点击画质按钮切换标准与精细。精细档在支持的 D3D11 设备上开启城市四倍多重采样。帧率不稳定时使用标准档。
 方向键左右旋转，上下缩放。回放时左右键仍用于逐步定位。
 3D 界面下方显示行动者、当前操作和可用按钮。空间音效随镜头和行动者位置变化。
 
@@ -22,7 +26,7 @@ X 切换跟随与自由镜头，Home 复位。W 依次切换自动昼夜、晴�
 每五天更新市况，点棋盘上方的快报查看详情。Tab 显示排行和角色特性。
 
 局域网联机
-所有玩家运行相同的 8.3 版本，在可信局域网内按 N 打开房间界面。房主选择 2 至 8 个总席位，可设置最多 8 位的数字房间码。其他玩家可点发现房间或输入房主 IPv4 加入，也可旁观。使用 TCP 28463 直连，UDP 28464 广播发现。等朋友都加入后再开局，空位由 AI 补齐。掉线后由 AI 接手，游戏进程仍在且本局未结束时可以重连原座位。联机竞价、交易回应和租金减免各限 45 秒。房主退出则联机结束。联机不覆盖单机存档。
+所有玩家运行相同的 8.4 版本，在可信局域网内按 N 打开房间界面。房主选择 2 至 8 个总席位，可设置最多 8 位的数字房间码。其他玩家可点发现房间或输入房主 IPv4 加入，也可旁观。使用 TCP 28463 直连，UDP 28464 广播发现。等朋友都加入后再开局，空位由 AI 补齐。掉线后由 AI 接手，游戏进程仍在且本局未结束时可以重连原座位。联机竞价、交易回应和租金减免各限 45 秒。房主退出则联机结束。联机不覆盖单机存档。
 
 操作
 空格或 Enter 掷骰、继续、确认。按 P 放弃买地，K 使用出狱卡。
@@ -38,6 +42,7 @@ https://github.com/EggFine/Richman/releases
 
 English
 Extract the entire archive, keep Assets and Licenses next to Richman.exe, and run the executable.
+At the main menu press B to open the collection. Tab switches drivers and properties. Drag to rotate, W toggles day and night, and the arrows switch models. F8 toggles city quality during play.
 Press G for English. Adjust music and effects separately in Settings, or press M to mute both. Press Space to roll or continue, F to change pace, and Esc to open settings.
 For LAN play use the same build on a trusted network. Press N, host or join by IPv4 on TCP 28463.
 Wait for everyone before starting. AI fills empty seats and takes over disconnected seats.
@@ -45,5 +50,5 @@ Use Find LAN rooms (UDP 28464), enter the optional PIN and join or spectate. Rej
 New games use Business mode with seat abilities. Choose original rules in setup to disable it.
 Pass on an unowned property for a sealed auction. Press B for items, T to propose trades, D to redevelop a property, Tab for standings and abilities, and I to speed up routine AI actions.
 Play the entire game on either board. C switches between 3D and 2D. Drag to rotate, right-drag to pan, scroll to zoom. Click a property and its label for details. X toggles follow, Home resets the camera and W changes weather.
-Business mode offers three AI difficulty levels. Opponents can initiate trades and make one cash counteroffer. Use the same 8.3 build on all computers.
+Business mode offers three AI difficulty levels. Opponents can initiate trades and make one cash counteroffer. Use the same 8.4 build on all computers.
 V replays solo progress. J opens the last LAN recording from the menu. Space pauses, arrows step, F changes replay speed, and Esc returns to live play.

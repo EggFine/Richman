@@ -14,7 +14,7 @@ struct CityFrame {
     int building = -1, focus = -1;
     Conditions conditions{};
     glm::vec3 driver{};
-    bool overview{}, moving{}, paused{};
+    bool overview{}, moving{}, paused{}, upgrade{}, highQuality = true;
 };
 struct CityDirector {
     be::scene::Orbit rig;

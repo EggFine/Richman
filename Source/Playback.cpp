@@ -99,6 +99,7 @@ void Table::restoreFrame(size_t index, bool animate) {
                 (g.deeds[i].owner != next->deeds[i].owner || g.deeds[i].level < next->deeds[i].level ||
                  g.deeds[i].use != next->deeds[i].use)) {
                 buildTime = 0;
+                upgrading = g.deeds[i].owner == next->deeds[i].owner && g.deeds[i].level < next->deeds[i].level;
                 buildPlot = i;
             }
     if (g.turn != next->turn) turnTime = 0;
@@ -174,6 +175,11 @@ void Table::playbackTick(float dt) {
     if (towards * 1000 >= tape.mark(cursor).milliseconds) restoreFrame(cursor + 1, true);
 }
 void Table::scrub(Point at) {
+    if (page() == Page::Collection && dragX >= 0) {
+        azimuth += (at.x - dragX) * .011f;
+        dragX = at.x;
+        return;
+    }
     if (cityMode && page() == Page::Board && dragX >= 0 && !replaying()) {
         director.selected = -1;
         director.rig.goal.yaw += (dragX - at.x) * .008f;

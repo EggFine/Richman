@@ -116,7 +116,7 @@ void Table::tile(int i) {
                 if (d.mortgaged)
                     icon(Key, x - 26 * k, y + 12 * k, 22 * k);
                 else
-                    models.building(r, d.level, {x - 26 * k, y + 9 * k}, 41 * k);
+                    models.building(r, d.level, {x - 26 * k, y + 9 * k}, 41 * k, 0, d.use);
             }
             if (occupants < 3)
                 text(d.mortgaged ? tr("抵押", "Loan") : "Lv." + number(d.level),
@@ -162,7 +162,7 @@ void Table::center() {
         slide = std::round(animation.value(2));
         frame({203, 469, 494, 241}, 27, paper, 7);
         models.building(r, upgrade ? std::min(maxLevel, d.level + 1) : 0, {256, 504 + slide}, 104,
-                        -.51f + .25f * std::sin(time * 2));
+                        -.51f + .25f * std::sin(time * 2), d.use);
         text(tileName(i), 307, 514, 33, ink, 0, 192);
         text(cash(g.priceToBuild(i)), 666, 514, 29, ink, 1);
         r.fill({233, 556 + slide, 434, 2}, rgb(0xe5dfce));
@@ -204,7 +204,7 @@ void Table::center() {
         phase == Phase::Debt || phase == Phase::Lottery) {
         if (g.city(g.position())) {
             const auto& d = g.deeds[g.position()];
-            models.building(r, d.level, {450, 489}, 192, -.47f + std::sin(time) * .24f);
+            models.building(r, d.level, {450, 489}, 192, -.47f + std::sin(time) * .24f, d.use);
         } else
             icon(symbolFor(g.tiles[g.position()].kind), 450, 503, 132);
     }

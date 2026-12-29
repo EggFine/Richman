@@ -1,4 +1,5 @@
 #include "Models.hpp"
+#include "Assets/ModelAssets.hpp"
 #include "Renderer/Daylight.hpp"
 #include "Platform/Paths.hpp"
 
@@ -8,6 +9,7 @@
 #include <glm/gtc/quaternion.hpp>
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 #include <string>
 
 namespace rich {
@@ -37,11 +39,13 @@ struct Sculpt {
     void point(vec3 p, vec3 n, unsigned c, float ao = 1) {
         mesh.vertices.push_back({p, n, glm::vec4(pigment(c) * ao, 1)});
     }
-    template <class F> void grid(int cols, int rows, F vertex) {
+    template <class F> void grid(int cols, int rows, F vertex, bool hollow = false) {
         const auto base = uint32_t(mesh.vertices.size());
         for (int j = 0; j <= rows; ++j)
             for (int i = 0; i <= cols; ++i) {
                 vertex(i, j);
+                if (hollow && (i == cols / 2 - 1 || i == cols / 2) && (j == rows / 2 - 1 || j == rows / 2))
+                    continue;
                 if (i < cols && j < rows) {
                     const auto a = base + j * (cols + 1) + i, b = a + cols + 1;
                     mesh.indices.insert(mesh.indices.end(), {a, a + 1, b, b, b + 1, a + 1});
@@ -56,7 +60,8 @@ struct Sculpt {
             point(center + rotate * (p * radius), rotate * glm::normalize(p / radius), color, .84f + .16f * p.y);
         });
     }
-    void block(vec3 center, vec3 half, unsigned color, float bevel = .04f, mat3 rot = mat3(1), int steps = 2) {
+    void block(vec3 center, vec3 half, unsigned color, float bevel = .04f, mat3 rot = mat3(1), int steps = 2,
+               bool hollow = false) {
         const float b = std::min({bevel, half.x, half.y, half.z}) * .96f;
         const auto inner = half - vec3(b);
         const int last = 2 * steps + 2;
@@ -67,16 +72,19 @@ struct Sculpt {
         for (int axis = 0; axis < 3; ++axis)
             for (int sign : {-1, 1}) {
                 const int u = (axis + 1) % 3, v = (axis + 2) % 3;
-                grid(last, last, [&](int i, int j) {
-                    vec3 p{};
-                    p[axis] = sign * half[axis];
-                    p[u] = dimension(i, half[u]);
-                    p[v] = dimension(j, half[v]);
-                    auto core = glm::clamp(p, -inner, inner);
-                    auto n = glm::normalize(p - core);
-                    const auto w = rot * (core + b * n);
-                    point(center + w, rot * n, color, .92f + .08f * p.y / half.y);
-                });
+                grid(
+                    last, last,
+                    [&](int i, int j) {
+                        vec3 p{};
+                        p[axis] = sign * half[axis];
+                        p[u] = dimension(i, half[u]);
+                        p[v] = dimension(j, half[v]);
+                        auto core = glm::clamp(p, -inner, inner);
+                        auto n = glm::normalize(p - core);
+                        const auto w = rot * (core + b * n);
+                        point(center + w, rot * n, color, .92f + .08f * p.y / half.y);
+                    },
+                    hollow);
             }
     }
     void drum(vec3 center, float radius, float height, unsigned c, mat3 rotation = mat3(1), int slices = 36) {
@@ -115,29 +123,46 @@ mat4 side(int n) {
 
 be::Mesh diceMesh() {
     Sculpt s;
-    s.block({}, vec3(1), 0xfffafa, .32f, mat3(1), 6);
+    constexpr float bevel = .32f, inner = 1 - bevel * .96f;
+    s.block({}, vec3(1), 0xfffafa, bevel, mat3(1), 6, true);
+    // A square annulus on each tile of the face leads into a shallow round well.
     for (int n = 1; n <= 6; ++n) {
         const auto rot = mat3(side(n));
-        const auto dot = [&](int i, int j) {
-            const auto at = rot * vec3(i * .48f, j * .48f, 1.002f);
-            const float radius = n == 1 ? .296f : .168f;
-            const mat3 up = rot * mat3(rx(pi / 2));
-            s.drum(at, radius + .031f, .013f, 0xb1b1b8, up, 24);
-            s.drum(at + rot * vec3(0, 0, .009f), radius, .019f, n == 1 || n == 4 ? 0xe32238 : 0x112143, up, 24);
-        };
-        if (n % 2) dot(0, 0);
-        if (n >= 2) {
-            dot(-1, 1);
-            dot(1, -1);
-        }
-        if (n >= 4) {
-            dot(1, 1);
-            dot(-1, -1);
-        }
-        if (n == 6) {
-            dot(-1, 0);
-            dot(1, 0);
-        }
+        const int span = n == 1 ? 0 : 1;
+        const float half = inner / (2 * span + 1);
+        for (int y = -span; y <= span; ++y)
+            for (int x = -span; x <= span; ++x) {
+                const bool pip = (!x && !y && (n % 2)) || (x * y < 0 && n >= 2) || (x * y > 0 && n >= 4) ||
+                                 (n == 6 && x && !y);
+                const vec3 p{x * 2 * half, y * 2 * half, 1.f};
+                if (!pip) {
+                    s.grid(1, 1, [&](int i, int j) {
+                        s.point(rot * (p + vec3((2 * i - 1) * half, (2 * j - 1) * half, 0)), rot * vec3(0, 0, 1),
+                                0xfffafa);
+                    });
+                    continue;
+                }
+                const float radius = n == 1 ? .303f : .165f;
+                const unsigned tone = n == 1 || n == 4 ? 0xe32238 : 0x112143;
+                s.grid(32, 5, [&](int i, int j) {
+                    const float a = i * tau / 32;
+                    const vec3 out{std::cos(a), std::sin(a), 0};
+                    const float radii[]{half / std::max(std::abs(out.x), std::abs(out.y)),
+                                        radius + .023f,
+                                        radius,
+                                        radius * .89f,
+                                        radius * .70f,
+                                        0};
+                    const float z[]{0, 0, -.014f, -.047f, -.062f, -.077f};
+                    const float slope[]{0, 0, .84f, .66f, .31f, 0};
+                    s.point(rot * (p + out * radii[j] + vec3(0, 0, z[j])),
+                            rot * glm::normalize(vec3(0, 0, 1) - slope[j] * out),
+                            j <= 1   ? 0xfffafa
+                            : j == 2 ? 0x83879a
+                                     : tone,
+                            j == 3 ? .59f : 1);
+                });
+            }
     }
     return std::move(s.mesh);
 }
@@ -315,61 +340,12 @@ be::Mesh alarm() {
     return std::move(s.mesh);
 }
 
-be::Mesh estate(int level, bool night = false) {
-    Sculpt s;
-    const unsigned roof[] = {0xf95a35, 0x0da997, 0x287dee, 0x5064e2, 0x3e58a4, 0x273a62};
-    const unsigned trim = roof[level];
-    s.block({0, -.86f, 0}, {.99f, .12f, .77f}, 0x39bf81, .105f);
-    s.block({0, -.73f, 0}, {.8f, .051f, .67f}, 0xfbd496);
-    const int floors = level + 1;
-    const float h = std::min(.65f, 1.72f / floors);
-    const float w = level < 3 ? .63f : .48f;
-    for (int i = 0; i < floors; ++i) {
-        const float y = -.68f + i * h;
-        s.block({0, y + h / 2, 0}, {w, h / 2, .45f}, i % 2 == 0 ? cream : 0xffc887, .034f);
-        for (int k = -1; k <= 1; ++k) {
-            const bool door = !i && !k;
-            s.block({k * w * .596f, y + h * (door ? .373f : .51f), .455f},
-                    {w * .177f, h * (door ? .36f : .251f), .032f}, door ? 0x815046 : 0x2b537d, .015f);
-            if (!door)
-                s.block({k * w * .596f, y + h * .56f, .485f}, {w * .123f, h * .149f, .01f},
-                        night ? 0xffec61 : 0x6acded, .01f);
-        }
-        for (int k : {-1, 1})
-            for (int a : {-1, 1})
-                s.block({k * w, y + h * .53f, a * .21f}, {.025f, h * .25f, .122f}, night ? 0xffd45e : 0x2179ad,
-                        .013f);
-        s.block({0, y + h, 0}, {w + .045f, .034f, .49f}, trim);
-    }
-    const float top = -.68f + h * floors;
-    if (level < 2) {
-        for (float side : {-1.f, 1.f})
-            s.block({.353f * side, top + .144f, 0}, {.46f, .087f, .582f}, trim, .051f, mat3(rz(-side * .52f)));
-        s.block({.382f, top + .33f, -.18f}, {.09f, .19f, .114f}, 0xec8147);
-        s.block({0, top + .18f, 0}, {.36f, .165f, .44f}, cream);
-        s.ball({0, top + .149f, .443f}, {.086f, .086f, .023f}, 0x156b9f);
-    } else {
-        s.block({0, top + .067f, 0}, {w + .092f, .078f, .57f}, trim);
-        s.block({.07f, top + .18f, -.11f}, {.294f, .08f, .219f}, gold);
-        if (level > 2) {
-            s.drum({0, top + .337f, 0}, .027f, .4f, gold);
-            s.star({0, top + .525f, .033f}, .176f, gold);
-            for (int i : {-1, 1}) s.block({i * w * .94f, .09f, .474f}, {.043f, .821f, .044f}, gold);
-        }
-    }
-    for (int i : {-1, 1}) {
-        const vec3 tree{i * .76f, -.50f, .39f};
-        s.drum(tree, .048f, .39f, 0x9d552a);
-        s.ball(tree + vec3(0, .192f, 0), {.165f, .241f, .16f}, i > 0 ? 0x48cf69 : 0x18ac75);
-    }
-    return std::move(s.mesh);
-}
-
 void paint(be::Renderer2D& r, const std::string& name, const be::Mesh& mesh, const mat4& transform, float extent,
            int size, float gloss = .28f) {
     const be::Model3D model{&mesh, transform};
     be::Layer3D view{std::span(&model, 1)};
     view.preferGpu = true;
+    view.antialias = true;
     view.eye = {0, 0, 9};
     view.viewProjection = glm::orthoRH_ZO(-extent, extent, -extent, extent, .1f, 20.f) *
                           glm::lookAtRH(view.eye, vec3(0), vec3(0, 1, 0));
@@ -385,6 +361,12 @@ void draw(be::Renderer2D& r, const std::string& name, be::Point2D p, float size,
 } // namespace
 
 void Models::load(be::Renderer2D& r) {
+    // Decode the glTF while the main thread builds meshes and paints the board sprites.
+    be::AssetManager assets({.root = be::basePath() / "Assets", .workers = 1});
+    be::assets::registerModels(assets);
+    be::assets::registerModelParts(assets);
+    const auto town = assets.loadAsync<be::ModelParts>("Harbor.glb");
+    const auto plane = assets.loadAsync<be::Mesh>("Skyliner.gltf");
     die = diceMesh();
     for (int k = 0; k < 2; ++k) {
         Sculpt card;
@@ -402,13 +384,9 @@ void Models::load(be::Renderer2D& r) {
         cards[k] = std::move(card.mesh);
     }
     for (int i = 0; i < maxPlayers; ++i) {
-        figures[i] = pawn(i);
-        paint(r, "pawn" + std::to_string(i), figures[i], rx(.135f) * ry(i % 2 ? -.2f : .2f), 1.22f, 224, .19f);
+        paint(r, "pawn" + std::to_string(i), pawn(i), rx(.135f) * ry(i % 2 ? -.2f : .2f), 1.22f, 224, .19f);
     }
-    for (int i = 0; i < 6; ++i) {
-        houses[i] = estate(i);
-        paint(r, "estate" + std::to_string(i), houses[i], rx(.36f) * ry(-.52f), i < 4 ? 1.29f : 1.68f, 196);
-    }
+
     Sculpt coin;
     const auto front = mat3(rx(pi / 2));
     coin.drum({}, .951f, .21f, 0xb85a0d, front);
@@ -424,6 +402,11 @@ void Models::load(be::Renderer2D& r) {
     paint(r, "cloud", cloud.mesh, mat4(1), 1.f, 139, .12f);
     paint(r, "islet", island(), rx(.21f), 1.76f, 354);
     boat = schooner();
+    reflection = boat;
+    for (auto& point : reflection.vertices) {
+        point.color = glm::mix(glm::vec4(pigment(0x2fc5e8), 1), point.color, .215f);
+        point.normal = {0, 1, 0};
+    }
     train = bulletTrain();
     motor = car();
     paint(r, "boat", boat, rx(.14f) * ry(-.29f), 1.18f, 147);
@@ -432,6 +415,14 @@ void Models::load(be::Renderer2D& r) {
     paint(r, "car", motor, rx(.37f) * ry(-.51f), 1.14f, 160);
     paint(r, "alarm", alarm(), rx(.29f), .96f, 164);
     paint(r, "brand", die, rz(.23f) * rx(-.32f) * ry(.32f) * glm::transpose(side(4)), 1.67f, 160);
+    assets.wait();
+    harbor.parts = town.snapshot();
+    if (!harbor.parts) throw std::runtime_error("Harbor.glb: " + town.error());
+    harbor.prepare();
+    for (int level = 0; level <= maxLevel; ++level)
+        harbor.paint(r, "estate" + std::to_string(level), Use::Home, level, -.52f, 196);
+    aircraft = plane.snapshot();
+    if (!aircraft) throw std::runtime_error("Skyliner.gltf: " + plane.error());
 }
 
 void Models::token(be::Renderer2D& r, int id, be::Point2D p, float size, float angle) {
@@ -442,12 +433,20 @@ void Models::coin(be::Renderer2D& r, be::Point2D p, float size, float angle) {
     draw(r, "medal", p, size, angle);
 }
 
-void Models::building(be::Renderer2D& r, int level, be::Point2D center, float size, float turn) {
+void Models::building(be::Renderer2D& r, int level, be::Point2D center, float size, float turn, Use use) {
     auto name = "estate" + std::to_string(level);
-    if (turn != 0) {
+    if (turn == 0 && use != Use::Home) {
+        const int key = int(use) * 6 + level;
+        name = "deed" + std::to_string(key);
+        if (!thumbnails[key]) {
+            harbor.paint(r, name, use, level, -.52f, 196);
+            thumbnails[key] = true;
+        }
+    } else if (turn != 0) {
         name = "showroom";
-        if (lastLevel != level || std::abs(yaw - turn) > .005f) {
-            paint(r, name, houses[level], rx(.32f) * ry(turn), level < 4 ? 1.34f : 1.74f, 256);
+        if (lastLevel != level || lastUse != use || std::abs(yaw - turn) > .005f) {
+            harbor.paint(r, name, use, level, turn, 288);
+            lastUse = use;
             lastLevel = level;
             yaw = turn;
         }
@@ -504,6 +503,50 @@ void Models::roll(be::Renderer2D& r, Dice face, float phase, float time) {
     rolling = spin;
 }
 
+// The board uses an orthographic lens. Cull groups outside both the camera
+// and the ground swept by their shadow before submitting any vertex data.
+void Models::gather(const be::scene::View& view, vec3 sun, bool high) {
+    const be::Mesh* reduced = nullptr;
+    visible.clear();
+    const vec3 drift = -sun / sun.y;
+    const glm::vec2 shadowOffset = glm::vec2(view.vp * glm::vec4(drift, 0));
+    const be::Mesh* previous = nullptr;
+    Bounds current{};
+    for (const auto& instance : stage.models(true)) {
+        if (previous != instance.mesh) {
+            previous = instance.mesh;
+            const auto alt = harbor.distant.find(previous);
+            reduced = alt == harbor.distant.end() ? nullptr : alt->second;
+            auto [it, create] = bounds.try_emplace(previous);
+            if (create) {
+                vec3 lo(1e9f), hi(-1e9f);
+                for (const auto& vertex : previous->vertices) {
+                    lo = glm::min(lo, vertex.position);
+                    hi = glm::max(hi, vertex.position);
+                }
+                it->second = {(lo + hi) * .5f, (hi - lo) * .5f};
+            }
+            current = it->second;
+        }
+        const auto vp = view.vp * instance.transform;
+        const auto xy = glm::vec2(vp * glm::vec4(current.center, 1));
+        const auto reach = glm::abs(glm::vec2(vp[0])) * current.half.x +
+                           glm::abs(glm::vec2(vp[1])) * current.half.y +
+                           glm::abs(glm::vec2(vp[2])) * current.half.z;
+        const auto& t = instance.transform;
+        const float y =
+            (t * glm::vec4(current.center, 1)).y + glm::dot(glm::abs(vec3(t[0].y, t[1].y, t[2].y)), current.half);
+        const auto end = xy + shadowOffset * std::max(y + .25f, 0.f);
+        if (glm::any(glm::greaterThan(glm::min(xy, end) - reach, glm::vec2(1.01f))) ||
+            glm::any(glm::lessThan(glm::max(xy, end) + reach, glm::vec2(-1.01f))))
+            continue;
+        visible.push_back(instance);
+        // Keep full geometry for close shots. On the wide board, avoid
+        // drawing wheel spokes, bevels and seams smaller than a pixel.
+        const float extent = std::max(reach.x, reach.y) * cityViewport.w;
+        if (reduced && extent < (cityGpu ? (high ? 43.f : 113.f) : 157.f)) visible.back().mesh = reduced;
+    }
+}
 void Models::city(be::Renderer2D& r, const Game& g, const CityFrame& f) {
     // Build a raised, landscaped island once. The ring and its occupants are instances.
     if (islandBase.vertices.empty()) {
@@ -519,54 +562,12 @@ void Models::city(be::Renderer2D& r, const Game& g, const CityFrame& f) {
             for (float sign : {-1.f, 1.f}) {
                 s.block({i, .032f, 5.93f * sign}, {.28f, .01f, .035f}, cream);
                 s.block({5.93f * sign, .032f, i}, {.035f, .01f, .28f}, cream);
-                s.block({i, .222f, sign * (.55f + .2f * std::sin(i * 2.f))}, {.22f, .01f, .045f}, 0xb0f6fa);
             }
-        }
-        for (float x : {-3.45f, 3.45f}) {
-            for (float z : {-.89f, .89f}) s.block({x, .44f, z}, {.56f, .31f, .145f}, 0x902a20);
-            s.block({x, .78f, 0}, {.62f, .095f, 1.73f}, 0xe5482c);
-            for (float sign : {-1.f, 1.f}) s.block({x + sign * .55f, 1, 0}, {.055f, .13f, 1.73f}, gold);
-        }
-        for (int k = 0; k < 20; ++k) {
-            const float x = k % 5 * 2.1f - 4.24f, z = (k / 10 ? 1.f : -1.f) * (k % 10 < 5 ? 1.89f : 4.57f);
-            const float h = .39f + .12f * (k % 3);
-            s.drum({x, .37f, z}, .075f, .42f, 0x88513a, mat3(1), 8);
-            s.ball({x, h + .38f, z}, {.38f, h, .38f}, k % 3 ? 0x1c925d : 0xffb84e, 0, 9);
         }
         s.block({0, -.22f, 8.94f}, {8.25f, .16f, .47f}, 0x354769);
         for (float offset : {-.22f, .22f}) s.block({0, -.034f, 8.94f + offset}, {8.22f, .035f, .041f}, cream);
         for (int i = -15; i <= 15; ++i) s.block({.53f * i, -.064f, 8.94f}, {.068f, .042f, .356f}, 0x826558);
         islandBase = std::move(s.mesh);
-        // Rooftop signs give each business a distinct silhouette.
-        for (int i = 0; i < 6; ++i) litHouses[i] = estate(i, true);
-        Sculpt neon;
-        neon.drum({0, .35f, 0}, .027f, .65f, 0x25566d, mat3(1), 8);
-        neon.ball({0, .74f, 0}, vec3(.11f), 0xffed93, 0, 9);
-        lamp = std::move(neon.mesh);
-        Sculpt awning;
-        for (int j = -3; j <= 3; ++j)
-            awning.block({j * .176f, .08f, .595f}, {.09f, .09f, .184f}, j % 2 ? 0xf64f3b : cream, .035f,
-                         mat3(rx(.23f)));
-        canopy = std::move(awning.mesh);
-        Sculpt hotel;
-        hotel.block({0, 0, 0}, {.48f, .34f, .068f}, 0xd63357);
-        for (float sign : {-1.f, 1.f}) hotel.block({sign * .15f, 0, .08f}, {.043f, .22f, .038f}, milk);
-        hotel.block({0, 0, .08f}, {.16f, .04f, .038f}, milk);
-        tower = std::move(hotel.mesh);
-        Sculpt bankFront;
-        for (int j = -2; j <= 2; ++j) bankFront.drum({j * .234f, 0, .601f}, .053f, .55f, cream, mat3(1), 9);
-        bankFront.block({0, .32f, .608f}, {.634f, .077f, .19f}, gold);
-        facade = std::move(bankFront.mesh);
-        Sculpt factory;
-        for (float x : {-.25f, .25f}) {
-            factory.drum({x, .27f, 0}, .122f, .7f, 0xe54e25, mat3(1), 12);
-            factory.drum({x, .45f, 0}, .126f, .124f, milk, mat3(1), 12);
-        }
-        chimney = std::move(factory.mesh);
-        Sculpt plaza;
-        plaza.drum({0, 0, 0}, .047f, 1.04f, 0xffaf18);
-        plaza.star({0, .6f, .06f}, .455f, gold);
-        beacon = std::move(plaza.mesh);
         Sculpt slab;
         slab.block({0, .045f, 0}, {1, .09f, .85f}, milk, .08f);
         lot = std::move(slab.mesh);
@@ -627,56 +628,11 @@ void Models::city(be::Renderer2D& r, const Game& g, const CityFrame& f) {
                             7);
         }
         landmarks[2] = std::move(lighthouse.mesh);
-        Sculpt fronds;
-        fronds.drum({0, .75f, 0}, .105f, 1.55f, 0xa45a27, mat3(rz(-.209f)), 9);
-        for (int j = 0; j < 7; ++j) {
-            const auto twist = mat3(ry(tau * j / 7));
-            fronds.block(vec3(.162f, 1.52f, 0) + twist * vec3(.324f, 0, 0), {.416f, .078f, .144f},
-                         j % 2 ? 0x98d349 : 0x2ba26b, .078f, twist * mat3(rz(-.29f)), 1);
-        }
-        palm = std::move(fronds.mesh);
-        aircraft = &cache.load(be::basePath() / "Assets" / "Skyliner.gltf");
-        for (int id = 0; id < maxPlayers; ++id) {
-            Sculpt kart;
-            const float nose = .69f + .056f * (id % 4);
-            kart.block({0, .24f, 0}, {nose, .16f, .484f}, colors[id], .116f);
-            kart.block({.33f, .388f, 0}, {nose - .36f, .093f, .427f}, id % 2 ? cream : colors[id], .077f);
-            kart.block({-.49f, .468f, 0}, {.099f, .161f, .416f}, 0x263656);
-            kart.block({.15f, .455f, 0}, {.035f, .079f, .387f}, 0x9aedff);
-            for (float sign : {-1.f, 1.f}) {
-                kart.ball({nose, .289f, .286f * sign}, vec3(.081f), 0xfff6b9, 0, 9);
-                kart.block({-.672f, .295f, .279f * sign}, {.043f, .056f, .085f}, 0xff3616);
-            }
-            if (id % 3 == 0) kart.block({-.666f, .677f, 0}, {.162f, .048f, .617f}, colors[id]);
-            if (id % 3 == 1) kart.block({0, .143f, 0}, {.837f, .057f, .51f}, gold);
-            if (id % 3 == 2)
-                for (float sideSign : {-1.f, 1.f})
-                    kart.drum({-.545f, .52f, .307f * sideSign}, .06f, .458f, cream, mat3(1), 10);
-            rides[id] = std::move(kart.mesh);
-        }
-        Sculpt tyre;
-        tyre.drum({}, .205f, .159f, 0x112339, mat3(rx(pi / 2)), 16);
-        for (float sign : {-1.f, 1.f}) {
-            tyre.drum({0, 0, .083f * sign}, .117f, .028f, cream, mat3(rx(pi / 2)), 12);
-            tyre.block({0, 0, .104f * sign}, {.089f, .025f, .022f}, gold);
-        }
-        wheel = std::move(tyre.mesh);
         Sculpt standard;
         standard.drum({0, .57f, 0}, .028f, 1.14f, cream, mat3(1), 8);
         standard.ball({0, 1.14f, 0}, vec3(.065f), gold, 0, 7);
         standard.block({.226f, .921f, 0}, {.236f, .153f, .04f}, milk);
         flag = std::move(standard.mesh);
-        Sculpt person;
-        person.ball({0, .44f, 0}, vec3(.097f), 0xffbe81, 0, 8);
-        person.drum({0, .52f, 0}, .109f, .044f, 0xffc51a, mat3(1), 9);
-        person.block({0, .264f, 0}, {.088f, .115f, .065f}, 0xfff7db, .036f, mat3(1), 1);
-        pedestrian = std::move(person.mesh);
-        Sculpt leg;
-        leg.block({0, -.084f, 0}, {.038f, .094f, .039f}, 0x213f6b, .03f, mat3(1), 1);
-        worker = std::move(leg.mesh);
-        Sculpt tube;
-        tube.block({0, .03f, 0}, {.98f, .027f, .792f}, 0xffb532, .025f, mat3(1), 1);
-        plank = std::move(tube.mesh);
         Sculpt barricade;
         for (float sign : {-1.f, 1.f}) barricade.block({0, .23f, .32f * sign}, {.06f, .22f, .06f}, 0x132941);
         for (int i = -3; i <= 3; ++i)
@@ -691,11 +647,6 @@ void Models::city(be::Renderer2D& r, const Game& g, const CityFrame& f) {
         Sculpt hull;
         hull.block({0, .55f, 0}, {.48f, .543f, .39f}, 0x356968, .032f, mat3(1), 1);
         shadow = std::move(hull.mesh);
-        Sculpt tree;
-        tree.drum({0, .31f, 0}, .093f, .604f, 0x915c3a, mat3(1), 8);
-        tree.ball({0, .75f, 0}, {.36f, .521f, .36f}, 0x13a95e, 0, 9);
-        tree.ball({.24f, .58f, 0}, vec3(.246f), 0x86da50, 0, 8);
-        parkTree = std::move(tree.mesh);
         Sculpt dock;
         dock.block({0, -.04f, 0}, {1.9f, .084f, .54f}, 0xeeb075, .036f, mat3(1), 1);
         for (int i = -2; i <= 2; ++i)
@@ -712,7 +663,6 @@ void Models::city(be::Renderer2D& r, const Game& g, const CityFrame& f) {
         (paused && lastView != f.view.vp && f.moving)) {
         lastView = f.view.vp;
         const auto light = be::daylight(f.hour);
-        const auto& skyline = light.day < .46f ? litHouses : houses;
         const bool wet = f.conditions == Conditions::Rain;
         const bool winter = f.conditions == Conditions::Snow;
         const vec3 sun{light.direction.x, std::max(.39f, light.direction.y), light.direction.z};
@@ -726,10 +676,8 @@ void Models::city(be::Renderer2D& r, const Game& g, const CityFrame& f) {
             return stage.add(&mesh, pose(pos, heading, size), be::scene::root, tint);
         };
         place(islandBase, {}, 1, 0, winter ? vec3(1.14f, 1.23f, 1.48f) : vec3(1));
-        for (int i = 0; i < 16; ++i) {
-            const auto p = mat3(ry(-pi * (i / 4) / 2)) * vec3((i % 4 - 1.5f) * 3.45f, 0, 5.4f);
-            place(lamp, p, 1, 0, light.day < .5f ? vec3(4, 2.8f, 1) : vec3(1));
-        }
+        const float night = 1 - light.day;
+        harbor.waterfront(stage, clock, night, g.map, !f.overview);
         for (int i = 0; i < g.size(); ++i) {
             const auto& d = g.deeds[i];
             const auto pos = plotPoint(i, g.size());
@@ -750,23 +698,15 @@ void Models::city(be::Renderer2D& r, const Game& g, const CityFrame& f) {
                 continue;
             }
             const float t = f.building == i ? f.construction : 1;
-            const float height = (d.owner < 0 ? .37f : .67f) * pad;
-            const float grown = std::max(.045f, 1 - std::pow(1 - std::min(1.f, t * 1.38f), 3.f));
-            const auto center = pos + vec3(0, .14f + height * grown, 0);
             const bool active = !d.mortgaged && !d.closed;
-            auto house = glm::scale(pose(center, heading, height), vec3(1, grown, 1));
-            const int floors = std::min(d.level, int(t * (d.level + 1) * 1.5f));
-            stage.add(&(active ? skyline[floors] : houses[floors]), house, 0, active ? vec3(1) : vec3(.42f));
+            const float height = (d.owner < 0 ? .48f : .89f) * pad;
+            const float elevation = std::max(.74f, 1.f - .052f * d.level);
+            const auto site = glm::scale(pose(pos + vec3(0, .139f, 0), heading, height), vec3(1, elevation, 1));
+            const auto roof = pos + vec3(0, .14f + height * elevation * (.66f + .36f * d.level), 0);
+            harbor.lot(stage, site, d.use, d.level, t, night, active ? vec3(1) : vec3(.42f), t < 1 && f.upgrade);
             if (!cityGpu)
                 stage.add(&shadow,
-                          be::scene::groundShadow(
-                              glm::scale(pose(pos, heading, height), vec3(1, 1 + d.level * .3f, 1)), sun, .141f));
-            const auto roof = center + vec3(0,
-                                            height * grown *
-                                                (d.level == 0   ? .54f
-                                                 : d.level == 1 ? 1.15f
-                                                                : 1.49f),
-                                            0);
+                          be::scene::groundShadow(glm::scale(site, vec3(1, 1 + d.level * .29f, 1)), sun, .141f));
             const auto footprint = mat3(ry(heading));
             if (d.owner >= 0 && t > .56f) {
                 const float lift = std::min(1.f, (t - .56f) / .31f);
@@ -775,10 +715,9 @@ void Models::city(be::Renderer2D& r, const Game& g, const CityFrame& f) {
             }
             if (t < .79f) {
                 const float phase = t / .79f;
-                place(plank, glm::mix(pos, roof, phase) + vec3(0, .23f, 0), height, heading);
                 for (int k = 0; k < 15; ++k) {
                     const float a = k * 2.39996f;
-                    be::scene::Particle dust{pos + vec3(0, .23f, 0),
+                    be::scene::Particle dust{pos + vec3(0, .2f + phase * .23f, 0),
                                              {std::cos(a), 1.1f + .34f * (k % 4), std::sin(a)},
                                              {0, -3.5f, 0},
                                              k * .028f,
@@ -787,21 +726,14 @@ void Models::city(be::Renderer2D& r, const Game& g, const CityFrame& f) {
                         place(spark, *loc, .087f + .022f * (k % 3), 0, pigment(k % 2 ? 0xffda61 : cream));
                 }
             }
-            switch (d.use) {
-            case Use::Home: break;
-            case Use::Shop: place(canopy, center, height, heading); break;
-            case Use::Hotel: place(tower, roof, height, heading); break;
-            case Use::Bank: place(facade, center - vec3(0, height * .34f, 0), height, heading); break;
-            case Use::Factory:
-                place(chimney, roof, height, heading);
-                if (active)
-                    for (int k = 0; k < 5; ++k) {
-                        float w = std::fmod(clock * .68f + k * .2f, 1.f);
-                        place(spark, roof + vec3(.23f + w * .4f, .51f + w, .08f * std::sin(w * 8)),
-                              .1f * (1 - w) + .034f, 0, vec3(.93f));
-                    }
-                break;
-            case Use::Landmark: place(beacon, roof, height, clock * .91f); break;
+            if (d.use == Use::Factory && active && t > .83f) {
+                for (int k = 0; k < 6; ++k) {
+                    float w = std::fmod(clock * .55f + k / 6.f, 1.f);
+                    place(spark,
+                          roof + footprint * vec3((k % 2 ? -.314f : .314f) * height + w * .4f,
+                                                  .83f * elevation * height + w, -.21f * height),
+                          .093f * (1 - w) + .023f, 0, vec3(.93f));
+                }
             }
         }
         for (int id = 0; id < g.count(); ++id) {
@@ -818,23 +750,20 @@ void Models::city(be::Renderer2D& r, const Game& g, const CityFrame& f) {
             const float heading = plotAngle(here, g.size());
             const bool driving = active && g.phase == Phase::Walking;
             const float departure = driving ? 1.f - f.movement : 1.f;
-            const float scale = total > 1 ? std::max(.30f, .55f - .052f * total) : .64f;
-            const int cols = std::min(total, 4);
-            const auto off = mat3(ry(heading)) * vec3((rank % cols - .5f * (cols - 1)) * .54f, 0,
-                                                      total > 4 ? (rank < 4 ? -.26f : .26f) : 0);
+            const int cols = std::min(total, 2);
+            const int rows = (total + 1) / 2;
+            const float scale = total == 1 ? std::min(.65f, 5.5f / (g.size() / 4)) : total <= 4 ? .36f : .27f;
+            const auto off = mat3(ry(heading)) * vec3((rank % cols - .5f * (cols - 1)) * scale * 2.17f, 0,
+                                                      (rank / cols - .5f * (rows - 1)) * scale * 1.34f);
             const auto position = (active ? f.driver : plotPoint(here, g.size(), 5.94f)) + off * departure;
             const bool corner = (here + 1) % (g.size() / 4) == 0;
-            const float direction =
-                heading + pi - (corner ? glm::smoothstep(.64f, 1.f, driving ? f.movement : 0.f) * pi / 2 : 0.f);
-            const auto chassis = stage.add(&rides[id], pose(position + vec3(0, .022f, 0), direction, scale));
-            for (float front : {-1.f, 1.f})
-                for (float sideSign : {-1.f, 1.f}) {
-                    auto transform = glm::translate(mat4(1), vec3(front * .447f, .191f, sideSign * .473f)) *
-                                     rz(driving ? -f.movement * tau : 0);
-                    stage.add(&wheel, transform, chassis);
-                }
-            const float bounce = active ? std::sin(clock * 5) * .028f : 0;
-            stage.add(&figures[id], pose({-.16f, .85f + bounce, 0}, angle - direction, .595f), chassis);
+            const float steering = corner && driving ? glm::smoothstep(.58f, 1.f, f.movement) : 0.f;
+            const float direction = heading + pi - steering * pi * .5f;
+            const float look = std::clamp(std::remainder(angle - direction - pi * .5f, tau), -.89f, .89f);
+            const float distance = (here + (driving ? f.movement : 0.f)) * 47.52f / g.size();
+            harbor.driver(stage, id, position + vec3(0, .026f, 0), direction, scale, distance, clock,
+                          4 * steering * (1 - steering), look,
+                          active && (g.phase == Phase::Arrived || g.phase == Phase::Offer), driving);
         }
         for (int i = -2; i <= 2; ++i)
             for (int sign : {-1, 1}) {
@@ -846,48 +775,68 @@ void Models::city(be::Renderer2D& r, const Game& g, const CityFrame& f) {
                         place(spark, pos + vec3(.43f * std::sin(clock), 2.61f, .43f * std::cos(clock)), .126f, 0,
                               vec3(4, 3, 1));
                 } else if (sign < 0 && g.map == 1 && std::abs(i) == 1)
-                    place(parkTree, pos + vec3(float(i) * .88f, 0, 0), 1.3f);
+                    place(*harbor.part("linden"), pos + vec3(float(i) * .88f, 0, 0), 1.15f);
                 else if (g.map == 2 && std::abs(i) == 2)
-                    place(palm, pos, 1.22f);
+                    place(*harbor.part("palm"), pos, 1.25f);
                 else if (g.day < 5 && (i + sign) % 2 == 0)
-                    place(parkTree, pos, 1.57f);
-                else
-                    place(skyline[level], pos + vec3(0, .696f, 0), .7f, sign > 0 ? 0 : pi);
+                    place(*harbor.part(g.map == 2 ? "palm" : "maple"), pos, 1.21f);
+                else {
+                    constexpr Use neighborhood[3][5]{
+                        {Use::Home, Use::Hotel, Use::Home, Use::Hotel, Use::Shop},
+                        {Use::Factory, Use::Bank, Use::Shop, Use::Landmark, Use::Bank},
+                        {Use::Home, Use::Shop, Use::Hotel, Use::Home, Use::Hotel}};
+                    const int kind = (i + 2 + (sign < 0 ? 2 : 0)) % 5;
+                    harbor.lot(stage, pose(pos, sign > 0 ? 0 : pi, .826f), neighborhood[g.map][kind],
+                               g.map == 2 ? level % 2 : std::min(level, 3), 1, night);
+                }
             }
         constexpr std::array<vec3, 4> path{
             {{5.04f, .17f, 5.04f}, {-5.04f, .17f, 5.04f}, {-5.04f, .17f, -5.04f}, {5.04f, .17f, -5.04f}}};
-        for (int k = 0; k < 16; ++k) {
-            const auto walker =
-                be::scene::along(path, k * 2.54f + (k % 2 ? -1 : 1) * clock * (.49f + .063f * (k % 3)));
-            const auto person =
-                place(pedestrian, walker.position, .92f, std::atan2(walker.direction.x, walker.direction.z),
-                      pigment(colors[k % 8]) * .5f + vec3(.56f));
-            for (float sign : {1.f, -1.f})
-                stage.add(&worker,
-                          glm::translate(mat4(1), vec3(.049f * sign, .17f, 0)) *
-                              rx(sign * .48f * std::sin(clock * 8 + k)),
-                          person);
-        }
         for (int k = 0; k < 3; ++k) {
             const auto carPose = be::scene::along(path, clock * 1.49f + 12.628f * k);
             place(motor, carPose.position * .911f + vec3(0, .23f, 0), .35f,
                   std::atan2(-carPose.direction.z, carPose.direction.x));
         }
         place(train, {std::fmod(clock * 1.6f, 21.f) - 10.5f, .44f, 8.96f}, .88f);
-        place(boat, {2.36f * std::sin(.64f * clock), .48f, .08f}, .67f, .22f);
+        // Project the mirrored sail onto the water along the orthographic eye ray.
+        // Keep a small depth offset so the moving ripple strips remain visible.
+        const float wave = .64f * clock;
+        const float speed = std::cos(wave);
+        const vec3 berth{2.29f * std::sin(wave), .486f + .014f * std::cos(5.4f * clock), .05f};
+        const auto hullPose =
+            pose(berth, .21f + .038f * std::sin(wave), .67f) * rx(.051f * std::sin(3.1f * clock));
+        stage.add(&boat, hullPose);
+        const auto sight = glm::normalize(f.view.eye - f.view.focus);
+        const vec3 mirror{-sight.x + .04f * std::sin(5 * clock), std::max(.83f, sight.y), -sight.z};
+        const auto projection = be::scene::groundShadow(hullPose, mirror, .211f);
+        stage.add(&reflection, projection, 0, vec3(.86f), {.97f, .02f});
+        for (float bankSide : {-1.f, 1.f})
+            for (int j = 0; j < 4; ++j) {
+                const float t = std::fmod(j * .25f + clock * .66f, 1.f);
+                const float drift = speed * (.45f + .99f * t);
+                const float spread = .16f + .29f * t;
+                auto wake = glm::translate(mat4(1), {berth.x - drift, .227f, .05f + bankSide * spread}) *
+                            ry(bankSide * speed * .37f);
+                stage.add(&foam, glm::scale(wake, {.34f * (1 - t) + .025f, .18f, .057f}), 0,
+                          glm::mix(pigment(0x36bbd7), vec3(1), std::abs(speed) * (1 - t)));
+            }
         place(pier, {-.4f, -.15f, -8.89f}, .87f);
         for (int k = 0; k < std::min(5, 1 + g.day / 6); ++k) {
             const float a = clock * .069f + k * 2.397f;
             const vec3 pos{13.38f * std::sin(a), -.04f + .054f * std::sin(a * 95), 13.38f * std::cos(a)};
             place(boat, pos, 1.f, a + .12f);
-            for (int j = 1; j <= 3; ++j)
-                place(foam, pos + mat3(ry(a)) * vec3(-.65f - j * .26f, -.25f, .19f * std::sin(j * 7.f)),
-                      .26f - j * .031f);
+            for (float sideSign : {-1.f, 1.f})
+                for (int j = 1; j <= 3; ++j) {
+                    const auto tail =
+                        pos + mat3(ry(a)) * vec3(-.57f - j * .33f, -.24f, sideSign * (.14f + .104f * j));
+                    stage.add(&foam, glm::scale(pose(tail, a + sideSign * .31f, 1),
+                                                vec3(.394f - .054f * j, .48f, .113f)));
+                }
         }
         const auto flight = glm::translate(mat4(1), vec3(std::fmod(clock * 2.14f + 24, 66.f) - 33,
                                                          3.95f + .2f * std::sin(clock), -3.46f)) *
                             ry(-.16f) * rx(.16f * std::cos(.53f * clock));
-        stage.add(aircraft, flight);
+        stage.add(aircraft.get(), flight);
         if (throwing) {
             // Wind down the rotation onto the already accepted faces. Rebounds follow ballistic arcs.
             const float t = g.phase == Phase::Rolled ? 1 : std::clamp(f.progress, 0.f, 1.f);
@@ -901,7 +850,7 @@ void Models::city(be::Renderer2D& r, const Game& g, const CityFrame& f) {
             const float extent = 1.f / glm::length(vec3(f.view.vp[0].y, f.view.vp[1].y, f.view.vp[2].y));
             const float traySize = std::clamp(extent / 7.94f, .42f, 1.47f);
             const auto trayPose = pose(f.view.focus + mat3(ry(angle)) * vec3(0, 2.56f, 1.92f), angle, traySize);
-            const auto trayNode = stage.add(&tray, trayPose);
+            const auto trayNode = stage.add(&tray, trayPose, 0, vec3(1), {.87f, .13f});
             mat4 rotations[2];
             float width[2], support[2];
             for (int i = 0; i < 2; ++i) {
@@ -918,16 +867,19 @@ void Models::city(be::Renderer2D& r, const Game& g, const CityFrame& f) {
             for (int i = 0; i < 2; ++i) {
                 const float sign = i ? 1.f : -1.f;
                 const vec3 pos{sign * separation, support[i] + up + .032f, .34f * std::sin(t * 2 * pi) * sign};
-                stage.add(&die, glm::scale(glm::translate(mat4(1), pos) * rotations[i], vec3(size)), trayNode);
+                stage.add(&die, glm::scale(glm::translate(mat4(1), pos) * rotations[i], vec3(size)), trayNode,
+                          vec3(1), {.34f, .38f});
                 stage.add(
                     &foam,
                     glm::scale(glm::translate(mat4(1), vec3(pos.x, .018f, pos.z)), vec3(2.37f, .49f, 2.37f)),
                     trayNode, vec3(.004f, .12f, .125f));
             }
         }
-        be::Layer3D layer{stage.models(true)};
+        gather(f.view, sun, f.highQuality);
+        be::Layer3D layer{visible};
         layer.preferGpu = true;
         layer.shadowRadius = 15;
+        layer.antialias = f.highQuality;
         layer.eye = f.view.eye;
         layer.viewProjection = f.view.vp;
         layer.toLight = sun;
@@ -935,8 +887,9 @@ void Models::city(be::Renderer2D& r, const Game& g, const CityFrame& f) {
         layer.light = glm::mix(vec3(.48f, .42f, .63f), vec3(.85f, .79f, .74f), light.day) +
                       light.sunset * vec3(.35f, -.22f, -.31f);
         if (wet) layer.light *= .71f;
-        layer.gloss = wet ? .26f : .1f;
-        const int edge = cityClock >= 0 && !cityGpu ? 638 : 1056;
+        layer.gloss = wet ? .22f : .083f;
+        if (throwing) layer.ambient *= .94f;
+        const int edge = cityClock >= 0 && !cityGpu ? (f.highQuality ? 768 : 638) : f.highQuality ? 1056 : 864;
         r.render3D("city-view", {edge, edge}, layer);
         cityGpu = r.lastLayerOnGpu();
         cityClock = clock;

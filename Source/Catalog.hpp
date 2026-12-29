@@ -191,6 +191,9 @@ inline constexpr std::array<Zoning, 6> developments{
 inline constexpr Label headlines[]{{"平稳市况", "Steady market"}, {"高铁开通", "New railway"},
                                    {"黄金假期", "Holiday rush"},  {"楼市升温", "Building boom"},
                                    {"股市回调", "Correction"},    {"沿海风暴", "Coastal storm"}};
+inline constexpr Label actors[]{{"阿柴", "Shiba"}, {"猫老板", "Boss Cat"}, {"小青蛙", "Froggy"},
+                                {"紫兔", "Bunny"}, {"橘虎", "Tiger"},      {"胖达", "Panda"},
+                                {"小桃", "Peach"}, {"棕熊", "Bear"}};
 inline constexpr Label perks[]{{"道具八折", "20% off items"},
                                {"每日持股分红", "Daily stock dividends"},
                                {"起点多领 $400", "Extra $400 salary"},
