@@ -44,6 +44,15 @@ struct Harness {
         t.click({x, y});
     }
 
+    void inspect(Table& table, int tileIndex) {
+        table.key(SDLK_HOME);
+        table.tick(3.2f);
+        const auto spot = table.plotCenter(tileIndex);
+        click(table, spot.x, spot.y);
+        frame(table);
+        click(table, std::clamp(spot.x, 182.f, 718.f), std::clamp(spot.y - 75, 158.f, 571.f));
+        CHECK(table.page() == Page::Info);
+    }
     void reel() {
         // One uninterrupted turn cycle, at the shipping speed, with a repeatable pair of purchases.
         unsigned seed = 1;
@@ -161,7 +170,7 @@ struct Harness {
             table.key(SDLK_C);
             table.key(SDLK_F8);
             render(92);
-            CHECK(table.inCity());
+            CHECK(table.camera() == 1);
             table.key(SDLK_RIGHT);
             render(30);
             table.key(SDLK_LEFT);
@@ -173,7 +182,7 @@ struct Harness {
             table.key(SDLK_ESCAPE);
             render(14);
             press(721, 732, 238);
-            CHECK(table.state().phase == Phase::Offer && table.inCity());
+            CHECK(table.state().phase == Phase::Offer && table.camera() == 1);
             press(576, 727, 33);
             CHECK(table.page() == Page::Auction);
             press(1048, 566, 6);
@@ -219,7 +228,7 @@ struct Harness {
         table.key(SDLK_SPACE);
         render(225);
         CHECK(table.state().phase == Phase::Offer);
-        press(292, 650, 45);
+        press(572, 738, 45);
         CHECK(table.page() == Page::Auction);
         press(1048, 566, 8);
         for (int i = 0; i < 3; ++i) press(901, 567, 4);
@@ -258,11 +267,11 @@ struct Harness {
         g.players[3].space = 23;
         Table t(renderer, g);
         frame(t, "market");
-        click(t, 453, 231);
+        click(t, 162, 136);
         CHECK(t.page() == Page::Bulletin);
         frame(t, "bulletin");
         t.key(SDLK_ESCAPE);
-        click(t, 205, 281);
+        click(t, 131, 834);
         CHECK(t.page() == Page::Shop);
         click(t, 770, 688);
         CHECK(t.state().current().stock(Item::Dice) == 1);
@@ -286,7 +295,7 @@ struct Harness {
         t.tick(6.f);
         CHECK(t.state().phase == Phase::Ready);
         t.key(SDLK_C);
-        CHECK(t.page() == Page::Board && t.inCity());
+        CHECK(t.page() == Page::Board && t.camera() == 1);
         t.tick(2.f);
         t.tick(1.f);
         frame(t, "city");
@@ -297,7 +306,7 @@ struct Harness {
         t.tick(1.f);
         frame(t, "night");
         t.key(SDLK_C);
-        CHECK(!t.inCity());
+        CHECK(t.camera() == 2);
         const auto original = t.state().save();
         t.key(SDLK_V);
         CHECK(t.inReplay());
@@ -311,9 +320,9 @@ struct Harness {
         click(setup, 280, 408);
         click(setup, 526, 179);
         CHECK(setup.page() == Page::Editor);
-        click(setup, 321, 269);
+        click(setup, 321, 229);
         frame(setup, "editor");
-        click(setup, 620, 269);
+        click(setup, 620, 229);
         click(setup, 1180, 764);
         CHECK(setup.page() == Page::Room);
         g.players[0].space = 5;
@@ -412,9 +421,8 @@ struct Harness {
         for (int i = 1; i < test.count(); ++i) test.players[i].space = i * 4;
         CHECK(test.shop(0) && test.use(0, 5));
         Table t(renderer, test);
-        t.key(SDLK_C);
         t.tick(3);
-        CHECK(t.inCity() && t.page() == Page::Board);
+        CHECK(t.camera() == 0 && t.page() == Page::Board);
         frame(t, "standard");
         t.key(SDLK_F8);
         t.tick(.11f);
@@ -442,9 +450,11 @@ struct Harness {
         frame(t, "throw");
         const auto started = t.state().save();
         t.key(SDLK_C);
-        CHECK(!t.inCity() && t.state().save() == started);
+        CHECK(t.camera() == 1 && t.state().save() == started);
         t.key(SDLK_C);
-        CHECK(t.inCity() && t.state().save() == started);
+        CHECK(t.camera() == 2 && t.state().save() == started);
+        t.key(SDLK_C);
+        CHECK(t.camera() == 0);
         for (int i = 0; i < 64 && t.state().phase == Phase::Rolling; ++i) t.tick(.05f);
         CHECK(t.state().phase == Phase::Rolled && t.state().steps == 5);
         t.tick(.53f);
@@ -457,7 +467,8 @@ struct Harness {
         t.key(SDLK_C);
         frame(t, "switch-board");
         t.key(SDLK_C);
-        CHECK(t.inCity() && t.state().save() == moving);
+        CHECK(t.camera() == 2 && t.state().save() == moving);
+        t.key(SDLK_C);
         for (int i = 0; i < 95 && t.state().phase != Phase::Offer; ++i) t.tick(.05f);
         CHECK(t.state().position() == 5 && t.state().phase == Phase::Offer);
         t.tick(.52f);
@@ -501,13 +512,14 @@ struct Harness {
         }
     }
     void campaign() {
-        for (int map = 0; map < 3; ++map) {
-            Game test(102 + map, map, 2 + 3 * map, 1, true, true, true);
-            test.difficulty = map;
+        for (int map = 0; map < 4; ++map) {
+            Game test(102 + map, map, std::min(8, 2 + 3 * map), 1, true, true, true);
+            CHECK(test.enableTraffic());
+            test.difficulty = std::min(map, 2);
             Table t(renderer, test);
             t.key(SDLK_C);
             t.tick(.1f);
-            CHECK(t.inCity());
+            CHECK(t.camera() == 1);
             frame(t);
             bool visited = false;
             for (int k = 0; k < 12000 && t.state().phase != Phase::Over; ++k) {
@@ -525,6 +537,8 @@ struct Harness {
                     continue;
                 }
                 switch (g.phase) {
+                case Phase::Junction: t.key(g.day % 2 ? SDLK_1 : SDLK_2); break;
+                case Phase::Dock: t.key(SDLK_P); break;
                 case Phase::Ready: t.key(SDLK_SPACE); break;
                 case Phase::Offer:
                     if (!visited) {
@@ -549,7 +563,7 @@ struct Harness {
                 }
             }
             const auto& end = t.state();
-            CHECK(t.inCity() && end.phase == Phase::Over && end.champion >= 0 && Game::load(end.save()));
+            CHECK(t.camera() == 1 && end.phase == Phase::Over && end.champion >= 0 && Game::load(end.save()));
             frame(t);
             std::cout << "3D board " << map << ", seats " << end.count() << ", day " << end.day << ", winner "
                       << end.champion + 1 << "\n";
@@ -578,7 +592,7 @@ struct Harness {
         click(t, 280, 408);
         CHECK(t.page() == Page::Room);
         frame(t, "menu-solo");
-        click(t, 956, 277);
+        click(t, 807, 277);
         click(t, 580, 454);
         click(t, 727, 551);
         CHECK(t.page() == Page::Board && t.state().map == 2 && t.state().count() == 3);
@@ -695,7 +709,7 @@ struct Harness {
         t.key(SDLK_ESCAPE);
         frame(t, "english");
         CHECK(t.page() == Page::Board);
-        click(t, 398, 73);
+        inspect(t, 5);
         CHECK(t.page() == Page::Info);
         t.key(SDLK_ESCAPE);
         click(t, 981, 597);
@@ -720,7 +734,7 @@ struct Harness {
         frame(t, "lottery");
         click(t, 1062, 108);
         CHECK(t.page() == Page::Board);
-        click(t, 437, 644);
+        click(t, 721, 730);
         CHECK(t.state().phase == Phase::Rolling);
         auto restored = Game::load(be::readFile(save, 256 * 1024));
         CHECK(restored && t.state().save() == restored->save() && !t.failed());
@@ -779,7 +793,7 @@ struct Harness {
         g.players[0].keys = 1;
         Table t(renderer, g);
         frame(t, "offer");
-        click(t, 543, 655);
+        click(t, 738, 730);
         CHECK(t.state().deeds[11].owner == 0 && t.state().current().cash == 13400);
         g = t.state();
         g.phase = Phase::Ready;
@@ -811,14 +825,14 @@ struct Harness {
         click(portfolio, 813, 748);
         frame(portfolio, "page-2");
         portfolio.key(SDLK_ESCAPE);
-        click(portfolio, 577, 73);
+        inspect(portfolio, 6);
         frame(portfolio, "tile");
     }
 
     void roomPair() {
         Table owner(renderer, Game(88), {}, nullptr, 0);
         owner.key(SDLK_N);
-        click(owner, 690, 264);
+        click(owner, 577, 264);
         click(owner, 906, 558);
         CHECK(owner.connected() && owner.roomPort() != 0);
         Table guest(renderer, Game(99), {}, nullptr, owner.roomPort());
@@ -873,9 +887,9 @@ struct Harness {
 
     void routes() {
         Table table(renderer, Game(31));
-        click(table, 657, 175);
+        click(table, 555, 61);
         CHECK(table.page() == Page::Room);
-        click(table, 693, 269);
+        click(table, 589, 269);
         for (int i = 0; i < 6; ++i) click(table, 586, 459);
         click(table, 806, 452);
         frame(table, "room");
@@ -906,8 +920,7 @@ struct Harness {
         Table beach(renderer, coast);
         beach.tick(.5f);
         frame(beach, "islands");
-        const auto b = cell(13, 36);
-        click(beach, b.x + 28, b.y + 30);
+        inspect(beach, 13);
         CHECK(beach.page() == Page::Info);
         frame(beach, "tower");
         beach.key(SDLK_ESCAPE);

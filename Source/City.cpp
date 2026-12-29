@@ -9,6 +9,11 @@ namespace rich {
 using enum Action;
 void Table::selectMap(int id) {
     route = id;
+    if (id == bayMap) {
+        transitEnabled = true;
+        mode = std::max(mode, 1);
+    }
+    routePlan = RoutePlan::standard(int(maps[id].size()));
     swapFrom = -1;
     blueprint.resize(maps[route].size());
     std::iota(blueprint.begin(), blueprint.end(), 0);
@@ -20,22 +25,16 @@ void Table::loadMap() {
     const auto path = file.parent_path() / ("route-" + std::to_string(route) + ".txt");
     try {
         if (!fs::exists(path)) return;
-        std::istringstream stream(be::readFile(path, 2048));
-        auto slots = blueprint;
-        for (int& i : slots)
-            if (!(stream >> i)) return;
-        std::string extra;
-        if (!(stream >> extra) && Game(1, route).setLayout(slots)) blueprint = std::move(slots);
+        decodePlan(be::readFile(path, 2048), route, blueprint, routePlan);
     } catch (const std::exception&) {
         saveFailed = true;
     }
 }
 void Table::storeMap() {
     if (file.empty() || !Game(1, route).setLayout(blueprint)) return;
-    std::ostringstream data;
-    for (int slot : blueprint) data << slot << ' ';
+    const auto data = encodePlan(route, blueprint, routePlan);
     try {
-        be::writeFileReplacing(file.parent_path() / ("route-" + std::to_string(route) + ".txt"), data.str());
+        be::writeFileReplacing(file.parent_path() / ("route-" + std::to_string(route) + ".txt"), data);
     } catch (const std::exception&) {
         saveFailed = true;
     }
@@ -44,7 +43,18 @@ void Table::storeMap() {
 void Table::editorView() {
     panel({73, 42, 1254, 808}, tr("自定义路线", "Route editor"), Pin);
     const auto tiles = maps[route];
-    text(routes[route](g.english), 1154, 86, 24, green, 1);
+    button({904, 65, 218, 44}, tr("站点位置", "Stations"), EditRoutes, editSide == 1 ? gold : ice, true, 1, 18);
+    button({456, 65, 201, 44}, tr("城市位置", "Cities"), EditRoutes, editSide < 0 ? gold : ice, true, -1, 18);
+    button({670, 65, 217, 44}, tr("道路与规则", "Roads & rules"), EditRoutes, editSide == 0 ? gold : ice, true, 0,
+           18);
+    if (editSide == 1) {
+        editStations();
+        return;
+    }
+    if (editSide >= 0) {
+        editRoutes();
+        return;
+    }
     text(swapFrom < 0 ? tr("依次点选两座城市，交换它们的位置。特殊格固定。",
                            "Select two cities to swap their positions. Special spaces stay in place.")
                       : tr("已选  ", "Selected  ") + std::string(tiles[blueprint[swapFrom]].name(g.english)) +
@@ -66,45 +76,53 @@ void Table::editorView() {
             text(cash(tile.price), b.x + 130, b.y + 21, 15, grey, 1);
         else
             icon(symbolFor(tile.kind), b.x + 113, b.y + 22, 28);
-        text(tile.name(g.english), b.x + 72, b.y + b.h * .64f, 21, movable ? ink : grey, .5f, 132);
+        text(tile.name(g.english), b.x + 72, b.y + b.h * .69f, 20, movable ? ink : grey, .5f, 132);
     }
-    text(tr("关闭时保存，适用于下次单机或房主开局", "Saved on close for solo play and hosting."), 112, 770, 18,
-         grey, 0, 524);
+    button({110, 737, 235, 65}, tr("复制地图码", "Copy map code"), ShareMap, white, true, 0, 19);
+    button({363, 737, 224, 65}, tr("导入地图码", "Paste map"), PasteMap, white, true, 0, 19);
+    if (!editorNotice.empty()) text(editorNotice, 700, 822, 15, green, .5f, 1040);
     button({723, 737, 253, 65}, tr("恢复默认", "Restore default"), ResetLayout, ice);
     button({1004, 737, 283, 65}, tr("完成", "Done"), Close);
 }
 
 void Table::saveView() {
     if (file.empty()) return;
+    constexpr const char* modes[]{"3D", "Free", "Map"};
     try {
         be::writeFileReplacing(file.parent_path() / "view.txt",
-                               std::string(preferCity ? "3D" : "2D") + (highQuality ? " HQ" : " Std"));
+                               std::string(modes[initialCamera]) + (highQuality ? " HQ" : " Std"));
     } catch (const std::exception&) {
         saveFailed = true;
     }
 }
+void Table::cameraMode(int id) {
+    director.follow = id == 0;
+    director.strategy = id == 2;
+    director.selected = -1;
+    director.magnification = 1;
+    dragX = -1;
+    if (id == 1) director.rig.goal = director.rig.current;
+    if (id == 0) director.rig.goal.yaw = -.47f;
+    buttons.reset();
+}
 void Table::toggleCity() {
-    cityMode = !cityMode;
+    cameraMode((camera() + 1) % 3);
     if (!replaying()) {
-        preferCity = cityMode;
+        initialCamera = camera();
         saveView();
     }
-    buttons.reset();
-    dragX = -1;
-    if (cityMode) {
-        director.reset();
-        director.update(g, 0, cityClock, elapsed / duration(), animation.value(1), turnTime, buildPlot, buildTime,
-                        false);
-    } else if (audio)
-        audio->flat();
 }
 void Table::pan(Point delta) {
-    if (cityMode && page() == Page::Board && !replaying()) director.pan({delta.x, delta.y});
+    if (page() == Page::Board && !replaying()) director.pan({delta.x, delta.y});
 }
 void Table::cityFocus(int index) {
     director.selected = index;
     if (index < 0 || index >= g.size()) return;
     sound(Cue::Select, .68f);
+    if (director.strategy && !deciding()) {
+        selected = index;
+        show(Page::Info);
+    }
 }
 void Table::cityWeather() {
     const auto& f = director.frame;
@@ -141,8 +159,10 @@ void Table::cityView() {
         box({x, y, 13 + float(i % 11) * 2.1f, 3.2f}, 2, rgb(0xffffff, uint8_t(77 + 44 * std::sin(a))));
         if (i % 5 == 0) icon(Spark, x + 21, y - 7, 10 + 4 * std::sin(a), 0, rgb(0xfffdeb, 164));
     }
+    director.frame.preview = previewRoute;
+    if (f.subterranean) r.gradient({18, 18, 864, 864}, rgb(0x0d1b38), rgb(0x185570));
     models.city(r, g, f);
-    cityWeather();
+    if (!f.subterranean) cityWeather();
     auto project = [&](glm::vec3 p) {
         auto q = f.view.project(p);
         return Point{q.x, q.y};
@@ -153,12 +173,12 @@ void Table::cityView() {
         page() == Page::Board && !replaying() && safe.contains(mouse) ? director.pick(g, {mouse.x, mouse.y}) : -1;
     if (director.selected >= 0) pointed = director.selected;
     if (pointed >= g.size()) pointed = -1;
-    if (!dice) {
+    if (!dice && !f.strategic && !g.inTransit()) {
         for (int i = 0; i < g.size(); ++i) {
             const bool focus = i == pointed;
             const auto q = project(plotPoint(i, g.size()) + glm::vec3(0, .33f, 0));
             if (!safe.contains(q) || focus) continue;
-            if (g.city(i) && f.overview && director.magnification >= .95f) {
+            if (g.city(i) && !g.traffic() && f.overview && director.magnification >= .95f) {
                 const auto namePos = project(plotPoint(i, g.size(), 8.21f) + glm::vec3(0, .39f, 0));
                 const auto badge = project(f.driver + glm::vec3(0, 1.56f, 0));
                 if (Rect{60, 120, 724, 538}.contains(namePos) &&
@@ -194,7 +214,7 @@ void Table::cityView() {
         }
         if (pointed >= 0) {
             const auto& d = g.deeds[pointed];
-            const auto pos = project(plotPoint(pointed, g.size()) + glm::vec3(0, .42f, 0));
+            const auto pos = plotCenter(pointed);
             if (safe.contains(pos)) {
                 const float x = std::clamp(pos.x, 182.f, 718.f), y = std::clamp(pos.y - 75, 158.f, 571.f);
                 const Rect label{x - 114, y - 29, 228, 63};
@@ -210,6 +230,24 @@ void Table::cityView() {
             }
         }
     }
+    if (!dice && !g.inTransit()) transitLabels();
+    if (g.inTransit()) {
+        const int from = g.phase == Phase::Flying ? g.current().boarding : g.position();
+        box({153, 116, 594, 86}, 20, rgb(0x0a2440, 236));
+        const auto c = g.journey.ride == Ride::Boat ? gold
+                       : g.phase == Phase::Flying   ? rgb(0xf2cbff)
+                                                    : rgb(0x59e7ee);
+        text(hubName(from), 179, 144, 18, white, 0, 220);
+        text(services[int(g.journey.ride)](g.english), 450, 144, 18, c, .5f, 111);
+        text(hubName(g.nextSpace()), 720, 144, 18, white, 1, 214);
+        box({186, 176, 526, 6}, 3, grey);
+        const float pct = std::clamp(f.movement, 0.f, 1.f);
+        if (pct > .002f) box({186, 176, 526 * pct, 6}, 3, c);
+        icon(Dot, 186, 179, 14, 0, c);
+        icon(Dot, 712, 179, 14, 0, white);
+        icon(Dot, 186 + 526 * pct, 179, 23, 0, c);
+        icon(Arrow, 186 + 526 * pct, 179, 14, 0, ink);
+    }
     const auto tint = team[g.turn];
     frame({33, 32, 268, 70}, 23, paper, 4, tint);
     face(g.turn, 74, 61, 77);
@@ -224,23 +262,36 @@ void Table::cityView() {
         const Label skies[]{
             {"自动昼夜", "Auto sky"}, {"晴天", "Day"}, {"夜景", "Night"}, {"阵雨", "Rain"}, {"飘雪", "Snow"}};
         button({319, 40, 148, 50}, skies[int(director.weather)](g.english), Daylight, paper, true, 0, 17);
-        button({479, 40, 125, 50}, director.follow ? tr("跟随", "Follow") : tr("自由", "Free"), FollowCity,
-               director.follow ? gold : paper, true, 0, 18);
-        button({616, 40, 116, 50}, tr("房间", "Room"), Rooms, paper, true, 0, 17);
-        button({744, 40, 117, 50}, tr("2D 棋盘", "2D board"), CityView, ink, true, 0, 17);
+        button({479, 40, 125, 50}, tr("房间", "Room"), Rooms, paper, true, 0, 17);
+        button({616, 40, 245, 50},
+               camera() == 2   ? tr("策略俯视  C", "Strategy   C")
+               : camera() == 1 ? tr("自由视角  C", "Free   C")
+                               : tr("电影跟随  C", "Follow   C"),
+               CityView, ink, true, 0, 17);
+        if (g.traffic() && !deciding() && !g.inTransit()) {
+            button({258, 116, 168, 39}, tr("交通中心  Y", "Transport  Y"), Travel, gold, true, 0, 16);
+            const auto& player = g.players[self()];
+            const auto& cargo = player.cargo;
+            if (cargo.type >= 0 || player.boarding >= 0) {
+                const auto label = cargo.type >= 0 ? tr("送到 ", "To ") + tileName(cargo.goal) + "  " +
+                                                         number(cargo.remaining) + tr(" 回合", " turns")
+                                                   : tr("登机资格已就绪", "Boarding pass ready");
+                button({443, 116, 296, 39}, label, Travel, green, true, 0, 16);
+            }
+        }
         button({804, 261, 57, 52}, "+", CityZoom, paper, true, 1, 26);
         button({804, 326, 57, 52}, "-", CityZoom, paper, true, -1, 26);
         button({804, 459, 57, 46}, highQuality ? tr("精细", "HQ") : tr("标准", "Std"), Quality,
                highQuality ? gold : paper, true, 0, 15);
         button({804, 391, 57, 54}, tr("复位", "Reset"), OrbitHome, paper, true, 0, 15);
-        button({36, 284, 54, 53}, "<", RotateCity, paper, true, -1);
-        button({36, 352, 54, 53}, ">", RotateCity, paper, true, 1);
-        if (g.advanced) {
+        if (!director.strategy && !deciding()) button({36, 284, 54, 53}, "<", RotateCity, paper, true, -1);
+        if (!director.strategy && !deciding()) button({36, 352, 54, 53}, ">", RotateCity, paper, true, 1);
+        if (g.advanced && !g.inTransit()) {
             button({36, 116, 209, 39}, std::string(headlines[g.news](g.english)) + "   >", ReadNews, ink, true, 0,
                    16);
         }
     }
-    cityPanel();
+    if (!deciding() || replaying()) cityPanel();
 }
 void Table::cityPanel() {
     const auto phase = g.phase;
@@ -251,12 +302,13 @@ void Table::cityPanel() {
     const bool canSkip = canStep() && (!online() || lan.owner()) && !replaying();
     const auto last = g.log.back();
     const int id = phase == Phase::Ending && last.type == Event::BidWon ? last.player : g.turn;
-    const int target = (g.position() + g.steps) % g.size();
+    const int target = g.destination();
     const bool wait = current.prison || current.rest;
     std::string upper = tileName(g.position()) + "    " + std::string(routes[g.map](g.english)), main;
     switch (phase) {
     case Phase::Ready:
         upper = name(g.turn) + tr(" 停在", " at ") + tileName(g.position());
+        if (g.traffic()) upper += "    " + std::string(districts[g.journey.map->region(g.position())](g.english));
         main = wait       ? current.prison ? tr("服刑剩余 ", "Jail turns  ") + number(current.prison)
                                            : tr("停车休息", "Resting")
                      : g.guided ? tr("已指定 ", "Set to ") + number(g.guided) + tr(" 步", " steps")
@@ -266,9 +318,26 @@ void Table::cityPanel() {
     case Phase::Rolling: main = tr("掷骰中…", "Rolling…"); break;
     case Phase::Rolled:
         upper = name(g.turn) + tr(" 掷出  ", " rolled  ") + number(g.dice[0]) + " + " + number(g.dice[1]);
-        main = tr("前进 ", "Move ") + number(g.steps) + tr(" 格，前往", " spaces to ") + tileName(target);
+        main = tr("前进 ", "Move ") + number(g.steps) +
+               (g.traffic() ? tr(" 格   主路到", "   via road to ") : tr(" 格，前往", " spaces to ")) +
+               tileName(target);
         break;
+    case Phase::Flying:
+        upper = tr("空中航线  ", "Flight  ") + hubName(g.current().boarding);
+        main = tr("飞往 ", "Flying to ") + hubName(g.nextSpace());
+        break;
+    case Phase::Junction: main = tr("选择路线", "Choose a route"); break;
+    case Phase::Dock: main = tr("港口货运", "Freight desk"); break;
     case Phase::Walking:
+        if (g.inTransit()) {
+            upper = std::string(services[int(g.journey.ride)](g.english)) + tr("    目的地  ", "   To  ") +
+                    hubName(g.nextSpace());
+            main = g.journey.ride == Ride::Boat  ? tr("渡轮航行中", "Crossing the bay")
+                   : elapsed < .85f              ? tr("列车进站", "Boarding")
+                   : elapsed > duration() * .78f ? tr("抵达站台", "Arriving")
+                                                 : tr("地铁行驶中", "In the tunnel");
+            break;
+        }
         upper = tr("目的地  ", "Destination  ") + tileName(target);
         main = tr("还剩 ", "Remaining  ") + number(g.steps) + tr(" 格", " spaces");
         break;
@@ -307,6 +376,8 @@ void Table::cityPanel() {
     text(main, 151, base + 71, 26, ink, 0, limit);
     if (replaying()) return;
     if (active) {
+        if (g.traffic() && current.boarding >= 0 && !current.prison && !current.rest && !g.journey.used)
+            button({447, base + 27, 155, 57}, tr("乘机", "Fly"), Travel, ice, true, 1, 18);
         if (current.prison && current.keys)
             button({457, base + 27, 144, 57}, tr("出狱卡", "Use pass"), Unlock, ice, true, 0, 18);
         button({620, base + 20, 218, 70}, wait ? tr("跳过回合", "Skip turn") : tr("掷骰子", "Roll dice"), Roll,

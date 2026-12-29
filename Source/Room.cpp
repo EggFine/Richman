@@ -19,7 +19,7 @@ void Table::resetView() {
     restartClock();
     if (g.phase == Phase::Auction) bidAmount = g.reserve();
     burstTile = -1;
-    hover = {};
+    cameraMode(initialCamera);
     picks = {};
     spectatorCard = false;
     stock = offset = selected = 0;
@@ -47,7 +47,7 @@ void Table::discovery(float seconds) {
         if (!beacon) beacon = std::make_unique<be::net::Beacon>();
         announcement -= seconds;
         if (announcement <= 0) {
-            beacon->announce(gamePort + 1, "RICHMAN/83");
+            beacon->announce(gamePort + 1, "RICHMAN/90");
             announcement = 1;
         }
         return;
@@ -65,7 +65,7 @@ void Table::discovery(float seconds) {
     for (int j = 0; j < 10; ++j) {
         auto a = beacon->receive();
         if (!a) break;
-        if (a->message == "RICHMAN/83" && rooms.size() < 32 &&
+        if (a->message == "RICHMAN/90" && rooms.size() < 32 &&
             std::ranges::find(rooms, a->address) == rooms.end())
             rooms.push_back(a->address);
     }
@@ -116,7 +116,7 @@ void Table::roomAction(Action action, int value) {
     case Rooms:
         pinEntry = false;
         editing = false;
-        selectMap(g.map);
+        selectMap(atTitle && !resumable ? bayMap : g.map);
         seats = g.count();
         sprint = g.race;
         show(Page::Room);
@@ -144,6 +144,7 @@ void Table::roomAction(Action action, int value) {
         if (idle && lan.host(route, seats, sprint, preferredPort, mode > 0, mode == 2, pin, challenge)) {
             address = Lan::address();
             lan.layout(blueprint);
+            if (transitEnabled && mode > 0) lan.transport(routePlan);
         }
         break;
     case Join:
@@ -231,25 +232,30 @@ void Table::roomView() {
                : mode == 1 ? tr("经营模式    无特性", "Business without abilities")
                            : tr("原版规则    无拍卖和道具", "Original rules"),
                RulesMode, mode ? gold : ice, true, 0, 18);
-        for (int i = 0; i < 3; ++i) {
-            const float x = 278.f + 289 * i;
-            Rect b{x, 216, 266, 134};
+        for (int i = 0; i < 4; ++i) {
+            const float x = 274.f + 216 * i;
+            Rect b{x, 216, 200, 132};
             hit(b, Route, i);
             frame(b, 21, i == route ? rgb(0xffe595) : ice, 5, hot(b) ? blue : ink);
-            if (i == 0)
-                models.building(r, 1, {x + 55, 276 + slide}, 96);
+            if (i == bayMap)
+                models.building(r, 2, {x + 48, 277 + slide}, 86, -.52f, Use::Landmark);
+            else if (i == 0)
+                models.building(r, 1, {x + 47, 276 + slide}, 80);
             else
-                r.image(i == 1 ? "train" : "islet", {x + 9, 231 + slide, 94, 94});
-            text(routes[i](g.english), x + 102, 257, 23, ink, 0, 155);
-            text(number(Money(maps[i].size())) + tr(" 格", " spaces"), x + 102, 300, 19, grey, 0);
+                r.image(i == 1 ? "train" : "islet", {x + 8, 238 + slide, 76, 76});
+            text(routes[i](g.english), x + 87, 258, 19, ink, 0, 106);
+            text(number(Money(maps[i].size())) + tr(" 格", " spaces"), x + 87, 299, 17, grey, 0, 103);
         }
         const Label descriptions[]{
-            {"环游经典城市，沿途抽卡、买彩票。", "Travel the classic route, draw cards and play the lottery."},
-            {"快线直达对站，银行发放利息，保险可免一次租金。",
-             "Express trains, savings interest and single-use rent shields."},
-            {"收集路桥费奖池，乘快线环岛，落在加速格再走三步。",
-             "Island express, toll jackpots and three-space boosts."}};
-        text(descriptions[route](g.english), 700, 387, 20, grey, .5f, 840);
+            {"经典城市、机会与命运", "Classic cities and cards"},
+            {"高铁环城，银行发放利息", "Railways and bank interest"},
+            {"海岸度假区与奖池", "Coastal resorts and jackpots"},
+            {"四大城区，六站三机场四港口", "4 districts, 6 metro stops, 3 airports, 4 ports"}};
+        text(descriptions[route](g.english), 281, 388, 19, grey, 0, 522);
+        button({823, 365, 294, 44},
+               mode && transitEnabled ? tr("交通网络  开", "Transport  ON")
+                                      : tr("交通网络  关", "Transport  OFF"),
+               TrackEdit, transitEnabled && mode ? green : ice, route != bayMap && mode, 0, 17);
         text(tr("总席位", "Seats"), 282, 459, 21, ink, 0);
         button({389, 435, 62, 48}, "-", Seats, ice, seats > 2, -1);
         text(number(seats), 502, 456, 29);
@@ -261,8 +267,9 @@ void Table::roomView() {
         if (single) {
             button({484, 527, 432, 65}, tr("开始游戏", "Start game"), Local, gold);
             button({484, 617, 432, 48},
-                   preferCity ? tr("开局视角    3D 城市", "Start in 3D city")
-                              : tr("开局视角    2D 棋盘", "Start in 2D board"),
+                   initialCamera == 0   ? tr("电影跟随", "Follow camera")
+                   : initialCamera == 1 ? tr("自由视角", "Free camera")
+                                        : tr("策略俯视", "Strategy view"),
                    ViewChoice, ice, true, 0, 18);
             return;
         }

@@ -17,11 +17,11 @@ void Table::openMenu(bool hasSave) {
                 const auto view = file.parent_path() / "view.txt";
                 if (fs::exists(view)) {
                     const auto pref = be::readFile(view, 8);
-                    preferCity = pref.starts_with("3D");
+                    initialCamera = pref.starts_with("Free")                            ? 1
+                                    : pref.starts_with("Map") || pref.starts_with("2D") ? 2
+                                                                                        : 0;
                     highQuality = pref.ends_with(" HQ");
                 }
-                cityMode = hasSave && preferCity && g.advanced;
-                if (fs::exists(view) && hasSave) cityMode = preferCity;
             } catch (const std::exception&) {
                 saveFailed = true;
             }
@@ -52,6 +52,7 @@ void Table::openMenu(bool hasSave) {
             }
         }
     }
+    cameraMode(initialCamera);
     resumable = hasSave;
     atTitle = true;
     choice = -1;
@@ -82,11 +83,11 @@ void Table::newGame() {
     tape = {};
     tapeFull = false;
     fresh.difficulty = challenge;
+    if (mode > 0 && transitEnabled) fresh.enableTraffic(routePlan);
     fresh.english = g.english;
     fresh.muted = g.muted;
     fresh.pace = g.pace;
     g = std::move(fresh);
-    cityMode = preferCity;
     atTitle = false;
     resumable = true;
     resetView();
@@ -96,7 +97,6 @@ void Table::newGame() {
 
 void Table::startSession() {
     fromTitle = atTitle;
-    cityMode = preferCity;
     recordedSeat = observer() ? -1 : self();
     soloFull = tapeFull;
     soloTape = std::move(tape);
@@ -211,6 +211,8 @@ void Table::menu() {
     if (lanTape.size() > 1)
         button({319, 729, 208, 49}, tr("联机回放   J", "LAN replay   J"), NetworkReplay, ice, true, 0, 18);
     button({1034, 25, 182, 49}, tr("城市图鉴   B", "Collection   B"), OpenCollection, paper, true, 0, 18);
+    box({35, 27, 194, 44}, 18, rgb(0x0f3751, 216));
+    text(tr("9.0   大交通时代", "9.0   In transit"), 132, 48, 18, gold);
     topButton(1265, Mute, g.muted ? Silent : Volume);
     topButton(1340, Quit, Cross);
 }

@@ -21,7 +21,7 @@ int AuctionState::answered() const {
     return int(std::ranges::count_if(bids, [](Money n) { return n != pending; }));
 }
 Money Game::reserve() const {
-    return tiles[position()].price * 3 / 5;
+    return journey.tender < 0 ? tiles[position()].price * 3 / 5 : quote(journey.tender);
 }
 
 bool Game::canBid(int seat) const {
@@ -38,7 +38,7 @@ Money Game::riskReserve(int seat) const {
     Money exposure = 0;
     // Expected expense for each known outcome of two dice. No future rolls are inspected.
     for (int n = 2; n <= 12; ++n) {
-        const int i = (p.space + n) % size();
+        const int i = forward(p.space, n);
         if (deeds[i].owner >= 0 && deeds[i].owner != seat) exposure += rent(i) * (6 - std::abs(7 - n));
     }
     if (p.stock(Item::Discount)) exposure /= 2;
@@ -49,7 +49,7 @@ Money Game::riskReserve(int seat) const {
 void Game::autoBid(int seat) {
     const auto& p = players[seat];
     constexpr int willingness[]{87, 80, 98, 84, 94, 75, 85, 103};
-    const Money price = tiles[position()].price;
+    const Money price = auctionPrice();
     const int premium = district(position(), seat) ? 12 + difficulty * 5 : 0;
     const int percent = willingness[seat] + premium + pick(19) - 9 - (difficulty ? 0 : 11);
     const Money offer = std::min(p.cash - riskReserve(seat), price * percent / 100);
@@ -59,10 +59,15 @@ void Game::autoBid(int seat) {
 void Game::beginAuction() {
     phase = Phase::Auction;
     ++decision;
-    record(Event::AuctionOpened, position(), reserve());
+    if (journey.tender >= 0)
+        record(Event::Tender, journey.tender, reserve());
+    else
+        record(Event::AuctionOpened, position(), reserve());
     auction = {};
     for (int i = 0; i < count(); ++i) {
-        if (players[i].out || players[i].cash < reserve()) continue;
+        if (players[i].out || players[i].cash < reserve() ||
+            (journey.tender >= 0 && std::ranges::count(journey.leases, i, &Lease::owner) >= 2))
+            continue;
         if (players[i].bot)
             autoBid(i);
         else
@@ -93,14 +98,20 @@ bool Game::settleAuction() {
         }
     }
     if (winner >= 0) {
-        deeds[position()].owner = winner;
         players[winner].cash -= highest;
-        record(Event::BidWon, position(), highest);
+        if (journey.tender >= 0) {
+            journey.leases[journey.tender] = {winner, day + 7, 0};
+            record(Event::Licensed, journey.tender, highest);
+        } else {
+            deeds[position()].owner = winner;
+            record(Event::BidWon, position(), highest);
+        }
         log.back().player = winner;
     } else
-        record(Event::Unsold, position());
+        record(Event::Unsold, journey.tender >= 0 ? journey.tender : position());
     auction = {};
-    phase = Phase::Ending;
+    phase = journey.tender >= 0 ? Phase::Ready : Phase::Ending;
+    journey.tender = -1;
     return true;
 }
 
@@ -221,7 +232,11 @@ bool Game::respond(int seat, bool accept) {
 }
 
 void Game::expire() {
-    if (phase == Phase::Deal)
+    if (phase == Phase::Junction)
+        routeChoice(Ride::Road);
+    else if (phase == Phase::Dock)
+        loadCargo(-1);
+    else if (phase == Phase::Deal)
         respond(deal.peer, false);
     else if (phase == Phase::Auction) {
         for (auto& amount : auction.bids)
@@ -267,7 +282,7 @@ bool Game::use(int index, int arg) {
         break;
     case Item::Barrier: {
         if (arg < 1 || arg > 12) return false;
-        const auto i = (p.space + arg) % size();
+        const auto i = forward(p.space, arg);
         if (barriers[i] >= 0) return false;
         barriers[i] = turn;
         record(Event::Placed, i);
@@ -348,7 +363,7 @@ bool Game::develop(int i, int type) {
     return true;
 }
 void Game::salaryPayment() {
-    const auto money = salary + (skill(2) ? 400 : 0);
+    const auto money = (traffic() ? journey.map->plan.payday : salary) + (skill(2) ? 400 : 0);
     players[turn].cash += money;
     record(Event::Salary, 0, money);
 }
@@ -388,12 +403,11 @@ void Game::botTools() {
     if (difficulty > 0 && turn == 3 && spare(1300) && !usedItem) {
         int ahead = 0;
         for (int i = 1; i <= 12; ++i)
-            if (barriers[(position() + i) % size()] < 0 && deeds[(position() + i) % size()].owner == turn)
-                ahead = i;
+            if (barriers[forward(position(), i)] < 0 && deeds[forward(position(), i)].owner == turn) ahead = i;
         if (ahead && (current().stock(Item::Barrier) || shop(int(Item::Barrier)))) use(int(Item::Barrier), ahead);
         if (!usedItem)
             for (int i = 1; i <= 12; ++i) {
-                const auto id = (position() + i) % size();
+                const auto id = forward(position(), i);
                 if (deeds[id].owner >= 0 && deeds[id].owner != turn && rent(id) > 900) {
                     if (current().stock(Item::Seal) || shop(int(Item::Seal))) use(int(Item::Seal), id);
                     break;
@@ -414,7 +428,7 @@ void Game::botTools() {
         int best = 0;
         Money score = 0;
         for (int n = 2; n <= 12; ++n) {
-            const int i = (position() + n) % size();
+            const int i = forward(position(), n);
             if (!city(i) || !spare(priceToBuild(i) + priceOf(0))) continue;
             const auto& d = deeds[i];
             const Money benefit = d.owner == turn && d.upgradable() ? rent(i) * (turn == 4 ? 6 : 2)

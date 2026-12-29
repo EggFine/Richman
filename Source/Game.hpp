@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Catalog.hpp"
+#include "Traffic.hpp"
 #include <deque>
 #include <optional>
 #include <random>
@@ -16,6 +17,8 @@ int matches(Ticket ticket, Ticket draw);
 struct Player {
     bool bot{}, out{};
     int shields{};
+    int boarding = -1;
+    Shipment cargo;
     std::array<int, itemCount> bag{};
     int stock(Item item) const {
         if (item == Item::Shield) return shields;
@@ -62,7 +65,10 @@ enum class Phase {
     Arrived,
     Auction,
     Deal,
-    Defense
+    Defense,
+    Junction,
+    Dock,
+    Flying
 };
 enum class Pace { Relaxed, Normal, Fast, Step };
 enum class Event {
@@ -123,7 +129,19 @@ enum class Event {
     Income,
     News,
     Perk,
-    Countered
+    Countered,
+    RouteChosen,
+    TicketIssued,
+    Depart,
+    Loaded,
+    Delivered,
+    Expired,
+    Tender,
+    Licensed,
+    Commission,
+    TransitNews,
+    NextPort,
+    Extension
 };
 struct Entry {
     int day, player;
@@ -175,6 +193,33 @@ class Game {
     bool skill(int seat) const { return advanced && skills && turn == seat; }
     void expire();
     bool validExpansion(bool publicState = false) const;
+    Journey journey;
+    bool enableTraffic(RoutePlan plan = {});
+    bool traffic() const { return bool(journey.map); }
+    bool validTraffic() const;
+    Hub hub(int node) const { return traffic() ? journey.map->hubs.at(node) : Hub::None; }
+    int forward(int from, int n = 1) const;
+    int destination() const;
+    int nextSpace() const { return journey.next >= 0 ? journey.next : forward(position()); }
+    Bulletin bulletin() const;
+    bool works(int node) const;
+    bool sailing(int node) const;
+    std::vector<Option> options() const;
+    bool routeChoice(Ride kind);
+    bool loadCargo(int kind);
+    bool fly(int to);
+    int fare(int to) const;
+    bool tender(int id);
+    Money auctionPrice() const;
+    Money quote(int id) const;
+    bool eligible(int id) const;
+    bool timed() const;
+    int activity(int region) const;
+    bool inTransit() const {
+        return phase == Phase::Flying ||
+               (phase == Phase::Walking &&
+                (journey.ride == Ride::Metro || journey.ride == Ride::Boat || journey.ride == Ride::Express));
+    }
     int map{};
     bool race{};
     Money fund{};
@@ -232,6 +277,13 @@ class Game {
     int pick(int n);
     void record(Event type, int index = 0, Money amount = 0);
     void land(bool fromCard = false);
+    void roadOrStop();
+    void routeAI();
+    bool dispatchAI();
+    void passHub();
+    void settleTrip();
+    void trafficDay(Bulletin closing);
+    void commission(int hub, Money value);
     void salaryPayment();
     void beginAuction();
     bool settleAuction();

@@ -37,6 +37,10 @@ Game::Game(std::uint32_t seed, int route, int seats, int humans, bool sprint, bo
     for (int i = humans; i < seats; ++i) players[i].bot = true;
     for (int i = 0; i < stocks; ++i) market[i].history.assign(5, listings[i].price);
     record(Event::Start);
+    if (map == bayMap) {
+        advanced = true;
+        enableTraffic();
+    }
 }
 
 void Game::record(Event type, int index, Money amount) {
@@ -84,6 +88,11 @@ Money Game::rent(int i) const {
         (tiles[(i + 1) % size()].kind == Kind::Ferry || tiles[(i + size() - 1) % size()].kind == Kind::Ferry))
         value = value * 3 / 2;
     if (news == 5 && (map == 2 || d.use == Use::Hotel)) value = value * 3 / 4;
+    if (traffic()) {
+        const int region = journey.map->region(i);
+        if (bulletin() == Bulletin::Expo && region == (day - 1) % 4) value = value * 5 / 4;
+        if (bulletin() == Bulletin::Holiday && d.use == Use::Hotel) value = value * 5 / 4;
+    }
     return value;
 }
 
@@ -116,6 +125,7 @@ bool Game::useKey() {
 bool Game::roll() {
     if (phase != Phase::Ready && phase != Phase::Trading) return false;
     auto& p = players[turn];
+    p.boarding = -1;
     if (p.prison || p.rest) {
         if (p.prison)
             --p.prison;
@@ -137,7 +147,8 @@ bool Game::roll() {
 }
 
 bool Game::automatic() const {
-    return (phase == Phase::Deal && players[responding()].bot) || phase == Phase::Trading ||
+    return phase == Phase::Flying || (current().bot && (phase == Phase::Junction || phase == Phase::Dock)) ||
+           (phase == Phase::Deal && players[responding()].bot) || phase == Phase::Trading ||
            phase == Phase::Rolled || phase == Phase::Arrived || phase == Phase::Rolling ||
            phase == Phase::Walking || phase == Phase::Ending ||
            (current().bot && (phase == Phase::Ready || phase == Phase::Offer || phase == Phase::Card));
@@ -147,8 +158,34 @@ void Game::advance() {
     if (!automatic()) return;
     auto& p = players[turn];
     switch (phase) {
+    case Phase::Flying:
+        p.space = journey.next;
+        p.boarding = -1;
+        record(Event::NextPort, p.space);
+        journey.ride = Ride::Road;
+        journey.next = -1;
+        phase = Phase::Ready;
+        break;
+    case Phase::Junction: routeAI(); break;
+    case Phase::Dock: {
+        int pickOrder = -1;
+        Money score = 0;
+        for (int i = 0; i < 4; ++i) {
+            const auto path = journey.map->roads.shortest(position(), journey.map->goal(position(), i), 3);
+            if (path && path->cost <= freight[i].turns * 7 && p.cash >= freight[i].bond + riskReserve(turn)) {
+                const Money n = freight[i].reward * 10 / (path->cost + 1);
+                if (n > score) {
+                    score = n;
+                    pickOrder = i;
+                }
+            }
+        }
+        loadCargo(pickOrder);
+        break;
+    }
     case Phase::Deal: negotiate(); break;
     case Phase::Ready: {
+        if (dispatchAI()) break;
         const bool used = useKey();
         const Money previous = p.cash;
         const auto portfolio = p.shares;
@@ -170,16 +207,20 @@ void Game::advance() {
         record(Event::Roll, dice[0], dice[1]);
         phase = Phase::Rolled;
         break;
-    case Phase::Rolled: phase = Phase::Walking; break;
+    case Phase::Rolled: roadOrStop(); break;
     case Phase::Arrived: land(); break;
     case Phase::Walking:
-        p.space = (p.space + 1) % size();
-        if (!p.space) salaryPayment();
+        p.space = nextSpace();
+        if (journey.ride == Ride::Boat) steps = 1;
+        if (!p.space && journey.ride == Ride::Road) salaryPayment();
+        journey.next = -1;
+        journey.ride = Ride::Road;
         if (advanced) {
             const auto& d = deeds[p.space];
             if (d.owner >= 0 && d.owner != turn && d.use == Use::Shop && !d.mortgaged && !d.closed) {
-                players[d.owner].cash += 120;
-                record(Event::Income, p.space, 120);
+                const Money revenue = traffic() ? 120 + activity(journey.map->region(p.space)) * 30 : 120;
+                players[d.owner].cash += revenue;
+                record(Event::Income, p.space, revenue);
                 log.back().player = d.owner;
             }
             if (barriers[p.space] >= 0 && barriers[p.space] != turn) {
@@ -188,7 +229,9 @@ void Game::advance() {
                 record(Event::Stopped, p.space);
             }
         }
-        if (--steps == 0) phase = Phase::Arrived;
+        --steps;
+        passHub();
+        if (phase != Phase::Dock) roadOrStop();
         break;
     case Phase::Offer: {
         const int i = position();
@@ -204,6 +247,7 @@ void Game::advance() {
     }
     case Phase::Card: flip(); break;
     case Phase::Ending:
+        settleTrip();
         // Preserve the v1 dual game calendar. Larger games settle at the end of each round.
         {
             const bool classic = !race && count() == 2 && map == 0;
@@ -290,6 +334,10 @@ void Game::land(bool fromCard) {
         phase = Phase::Card;
         break;
     case Kind::Ferry: {
+        if (traffic()) {
+            record(Event::Stayed, i);
+            break;
+        }
         // Stop on the next station without triggering it again.
         int next = (i + size() / 2) % size();
         if (next < i) {
@@ -322,7 +370,7 @@ void Game::land(bool fromCard) {
         break;
     case Kind::Boost:
         steps = 3;
-        phase = Phase::Walking;
+        roadOrStop();
         record(Event::Boost, 0, 3);
         break;
     case Kind::Start:
@@ -382,8 +430,8 @@ bool Game::flip() {
     case Effect::Repairs: award(-propertyCount(turn) * c.amount); break;
     case Effect::Travel:
     case Effect::Steps: {
-        const int next = c.effect == Effect::Travel ? destination : (p.space + c.amount + size()) % size();
-        if (c.amount > 0 && next < p.space) {
+        const int next = c.effect == Effect::Travel ? destination : forward(p.space, int(c.amount));
+        if (c.amount > 0 && next < p.space && (size() != 64 || next / 16 < p.space / 16)) {
             salaryPayment();
         }
         p.space = next;
@@ -473,6 +521,10 @@ bool Game::concede() {
     record(Event::Out);
     auto& p = players[turn];
     p.out = true;
+    for (auto& l : journey.leases)
+        if (l.owner == turn) l = {};
+    p.boarding = -1;
+    p.cargo = {};
     for (auto& b : barriers)
         if (b == turn) b = -1;
     p.tickets.clear();
@@ -631,6 +683,7 @@ void Game::draw() {
 }
 
 void Game::nextDay() {
+    const auto closing = bulletin();
     ++day;
     for (int i = 0; i < stocks; ++i) {
         auto& q = market[i];
@@ -641,6 +694,7 @@ void Game::nextDay() {
         if (q.history.size() > 10) q.history.pop_front();
     }
     if (advanced) economy();
+    trafficDay(closing);
     if (--untilDraw == 0) draw();
 }
 } // namespace rich

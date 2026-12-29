@@ -1,4 +1,4 @@
-大富翁 RICHMAN 8.4
+大富翁 RICHMAN 9.0
 Windows x64
 
 请先完整解压，再双击 Richman.exe。请把 Assets 和 Licenses 文件夹留在程序旁边。
@@ -10,12 +10,22 @@ Windows x64
 从主菜单选择“开始游戏”，选择地图、人数和赛制，其余席位由 AI 补齐。进度保存在 %APPDATA%\bEngine\Richman\game.sav，下次启动可选择“继续游戏”。
 
 3D 城市棋盘
-新局默认启用 3D，也可以在单人开局时选择 2D。游戏中按 C 切换视角，同一局的行动者、骰点和资产保持不变。掷骰、购地、升级和拍卖在两个视角都可操作。
+按 C 循环切换电影跟随、自由视角和策略俯视。三种镜头共用一座城市，联机时可以各看各的。旧 2D 偏好自动转为策略俯视。
 左键拖动旋转，右键拖动平移，滚轮缩放。点地块，再点浮出的标签查看详情。
 X 切换跟随与自由镜头，Home 复位。W 依次切换自动昼夜、晴天、夜景、阵雨、飘雪。
 按 F8 或点击画质按钮切换标准与精细。精细档在支持的 D3D11 设备上开启城市四倍多重采样。帧率不稳定时使用标准档。
 方向键左右旋转，上下缩放。回放时左右键仍用于逐步定位。
 3D 界面下方显示行动者、当前操作和可用按钮。空间音效随镜头和行动者位置变化。
+
+海湾都市圈
+在 64 格地图穿过四大城区。经典环线、神州高铁和海岛假日也能在经营模式下打开「交通网络」。
+按 Y 查看线路与货单、机场购票、经营权和城区经济。M 是地铁站，A 是机场，P 是港口，W 是仓库。
+遇到岔路先看高亮、预估落点和收支，点击路线或用数字键确认。之后的路段按主路预估，随机事件和租金减免会改变结果。
+地铁通常花 $300 和 1 步，出站继续走。渡轮通常花 $200，用完剩余步数。经过机场后，下次掷骰前可按 Y 购票飞往另一机场，落地后仍能掷骰。每回合最多搭乘一次公共交通。开启交通网络后，原来的快线格不再自动跳转。
+经过港口时选一份货单，交押金后在期限内经过指定仓库即可拿回押金并收取报酬。接单回合不扣期限，超时损失押金。按 P 可跳过接单。
+掷骰前可在交通中心发起一次经营权拍卖。持有期 7 天，每人至多两份。经营者分得业务收益，其他人仍可通行。每三天看一次交通快报，台风会暂停航班与渡轮。
+「编辑地图」支持交换城市、调整支路出口和弯度、移动区内站点、修改起始资金与工资。可复制地图码发给朋友，在相同底图中导入。联机由房主同步。
+旧进度沿用原规则。启用交通的对局写入第 6 版存档，回退版本前请先备份 game.sav。
 
 经营模式
 新局默认打开角色特性。开局页可选 AI 轻松、标准或挑战。电脑会根据角色偏好出价和经营，也可能主动发起交易。开局页顶部的按钮可切换到无特性经营模式或原版规则。「编辑地图」可交换城市位置，每条路线单独保存，房主的布局会同步到所有客户端。
@@ -26,7 +36,7 @@ X 切换跟随与自由镜头，Home 复位。W 依次切换自动昼夜、晴�
 每五天更新市况，点棋盘上方的快报查看详情。Tab 显示排行和角色特性。
 
 局域网联机
-所有玩家运行相同的 8.4 版本，在可信局域网内按 N 打开房间界面。房主选择 2 至 8 个总席位，可设置最多 8 位的数字房间码。其他玩家可点发现房间或输入房主 IPv4 加入，也可旁观。使用 TCP 28463 直连，UDP 28464 广播发现。等朋友都加入后再开局，空位由 AI 补齐。掉线后由 AI 接手，游戏进程仍在且本局未结束时可以重连原座位。联机竞价、交易回应和租金减免各限 45 秒。房主退出则联机结束。联机不覆盖单机存档。
+所有玩家运行相同的 9.0 版本，在可信局域网内按 N 打开房间界面。房主选择 2 至 8 个总席位，可设置最多 8 位的数字房间码。其他玩家可点发现房间或输入房主 IPv4 加入，也可旁观。使用 TCP 28463 直连，UDP 28464 广播发现。等朋友都加入后再开局，空位由 AI 补齐。掉线后由 AI 接手，游戏进程仍在且本局未结束时可以重连原座位。联机选路、接单、竞价、交易回应和租金减免各限 45 秒。房主退出则联机结束。联机不覆盖单机存档。
 
 操作
 空格或 Enter 掷骰、继续、确认。按 P 放弃买地，K 使用出狱卡。
@@ -49,6 +59,12 @@ Wait for everyone before starting. AI fills empty seats and takes over disconnec
 Use Find LAN rooms (UDP 28464), enter the optional PIN and join or spectate. Rejoin a disconnected seat in the same game process. The match ends when the host leaves.
 New games use Business mode with seat abilities. Choose original rules in setup to disable it.
 Pass on an unowned property for a sealed auction. Press B for items, T to propose trades, D to redevelop a property, Tab for standings and abilities, and I to speed up routine AI actions.
-Play the entire game on either board. C switches between 3D and 2D. Drag to rotate, right-drag to pan, scroll to zoom. Click a property and its label for details. X toggles follow, Home resets the camera and W changes weather.
-Business mode offers three AI difficulty levels. Opponents can initiate trades and make one cash counteroffer. Use the same 8.4 build on all computers.
+Press C to cycle between Follow, Free and Strategy in the same 3D city. Drag to rotate, right-drag to pan, scroll to zoom. Click a property and its label for details. X toggles follow, Home resets the camera and W changes weather.
+Bay Metropolis has 64 spaces. Enable Transport in Business mode to play with transit on the other three boards.
+Press Y for routes, shipments, flights, concessions and districts. Select a route with the mouse or number keys. Each turn allows one public transport ride.
+Metro normally costs $300 and one step. A ferry costs $200 and uses all remaining steps. Pass an airport and book before your next roll. Roll from your destination.
+Pick up freight at a port and pass its target warehouse before the deadline to get your deposit and reward. Press P to decline.
+Bid on seven-day concessions before rolling. Read transport news every three days. Use Edit board to customize city and station positions, branches and starting terms. Import a shared code on the matching board.
+Older saves keep their rules. Transport matches use save format 6. Back up game.sav before downgrading.
+Business mode offers three AI difficulty levels. Opponents can initiate trades and make one cash counteroffer. Use the same 9.0 build on all computers.
 V replays solo progress. J opens the last LAN recording from the menu. Space pauses, arrows step, F changes replay speed, and Esc returns to live play.

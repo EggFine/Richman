@@ -11,6 +11,21 @@ float plotAngle(int id, int count) {
 }
 vec3 plotPoint(int id, int count, float radius) {
     const int side = count / 4;
+    if (count == 64) {
+        const int local = id % 16;
+        float z = radius * 1.5f;
+        float x = (1.f - 2.f * local / 12.f) * z;
+        if (local >= 12) {
+            z = radius < 6.5f ? 7.16f : radius > 8.3f ? 6.55f : 5.99f;
+            x = 4.92f - (local - 12) * 1.78f;
+        }
+        switch (id / 16) {
+        case 0: return {x, 0, z};
+        case 1: return {-z, 0, x};
+        case 2: return {-x, 0, -z};
+        default: return {z, 0, -x};
+        }
+    }
     const float u = 1 - 2.f * (id % side) / side;
     switch (id / side) {
     case 0: return {u * radius, 0, radius};
@@ -25,30 +40,32 @@ CityDirector::CityDirector() {
 void CityDirector::reset() {
     rig.goal = rig.current = {{0, -2.12f, 0}, -.47f, .72f, 13.25f};
     follow = true;
+    strategy = false;
     magnification = 1;
     selected = -1;
     frame.hour = 10;
     frame.view = rig.view(cityViewport);
 }
 void CityDirector::zoom(float multiplier) {
-    if (follow)
+    if (follow || strategy)
         magnification = std::clamp(magnification * multiplier, .68f, 2.25f);
     else
-        rig.goal.halfHeight = std::clamp(rig.goal.halfHeight / multiplier, 2.4f, 15.f);
+        rig.goal.halfHeight = std::clamp(rig.goal.halfHeight / multiplier, 2.4f, 24.f);
 }
 void CityDirector::pan(vec2 pixels) {
-    if (follow) rig.goal = rig.current;
+    if (follow || strategy) rig.goal = rig.current;
+    strategy = false;
     follow = false;
     selected = -1;
     rig.pan(pixels, cityViewport.w);
-    rig.goal.target = clamp(rig.goal.target, vec3(-8, -1, -8), vec3(8, 2, 8));
+    rig.goal.target = clamp(rig.goal.target, vec3(-13, -1, -13), vec3(13, 2, 13));
 }
 void CityDirector::update(const Game& g, float seconds, float clock, float progress, float movement,
                           float handoff, int building, float rise, bool paused) {
     if (selected >= g.size()) selected = -1;
     auto& f = frame;
-    const int here = g.position(), next = (here + 1) % g.size();
-    const bool moving = g.phase == Phase::Walking;
+    const int here = g.position(), next = g.nextSpace();
+    const bool moving = g.phase == Phase::Walking || g.phase == Phase::Flying;
     const bool rolling = g.phase == Phase::Rolling || g.phase == Phase::Rolled;
     const bool bought = building >= 0 && building < g.size() && rise < 1;
     f.conditions = weather;
@@ -56,13 +73,26 @@ void CityDirector::update(const Game& g, float seconds, float clock, float progr
     f.progress = progress;
     f.turnTime = handoff;
     f.movement = moving ? movement : 0;
-    f.driver = mix(plotPoint(here, g.size(), 5.94f), plotPoint(next, g.size(), 5.94f), f.movement);
+    const auto line = connection(g, here, next, g.journey.ride);
+    if (g.inTransit()) {
+        // Hold both thresholds for the door and embarkation cues.
+        f.movement = glm::smoothstep(.215f, .795f, progress);
+    }
+    const auto pose = line.progress(f.movement);
+    f.driver = pose.position;
+    f.heading = std::atan2(-pose.direction.z, pose.direction.x);
+    const bool subway = g.journey.ride == Ride::Metro || g.journey.ride == Ride::Express;
+    f.subterranean = moving && subway && progress > .11f && progress < .91f && follow;
+    const bool choosing = g.phase == Phase::Junction || g.phase == Phase::Dock;
+    f.strategic = strategy || choosing;
     f.building = bought ? building : -1;
     f.construction = bought ? rise : 1;
     f.paused = paused;
     f.focus = selected >= 0 ? selected : bought ? building : here;
     f.overview = follow && g.phase == Phase::Ready && handoff > 1.72f && !g.current().bot && !bought;
-    if (follow) {
+    if (f.strategic) {
+        rig.goal = {vec3(0, 0, 2.22f), 0, 1.54f, 16.f / (choosing ? 1.f : magnification)};
+    } else if (follow) {
         auto& lens = rig.goal;
         const bool closeup =
             g.phase == Phase::Offer || g.phase == Phase::Arrived || g.phase == Phase::Ending || bought;
@@ -81,8 +111,25 @@ void CityDirector::update(const Game& g, float seconds, float clock, float progr
                                          magnification,
                                      2.45f, 15.f);
     }
+    if (g.inTransit() && follow) {
+        const float middle = std::sin(progress * pi<float>());
+        const float distance = g.journey.ride == Ride::Flight ? 4.77f + middle * 4.88f
+                               : g.journey.ride == Ride::Boat ? 4.17f
+                                                              : 3.52f;
+        rig.goal.target = f.driver + vec3(0, .38f, 0);
+        rig.goal.elevation = f.subterranean                   ? .485f
+                             : g.journey.ride == Ride::Flight ? .52f + middle * .17f
+                                                              : .65f;
+        if (g.journey.ride == Ride::Flight) rig.goal.yaw = -.8f + .54f * progress;
+        rig.goal.halfHeight = distance;
+    }
+    if (f.strategic) f.overview = true;
+    if (g.size() == 64 && (f.strategic || (follow && (f.overview || g.phase == Phase::Over)))) {
+        rig.goal.halfHeight *= 1.48f;
+        rig.goal.target *= 1.5f;
+    }
     const auto old = rig.current;
-    rig.update(seconds, moving ? 10.5f : 4.7f);
+    rig.update(seconds, g.inTransit() ? 15.f : moving ? 10.5f : 5.3f);
     f.moving = length(old.target - rig.current.target) > .002f || std::abs(old.yaw - rig.current.yaw) > .001f ||
                std::abs(old.halfHeight - rig.current.halfHeight) > .002f;
     f.view = rig.view(cityViewport);
@@ -102,7 +149,7 @@ int CityDirector::pick(const Game& g, vec2 point) const {
     const auto ray = frame.view.ray(point);
     int best = -1;
     float distance = std::numeric_limits<float>::max();
-    const float scale = 28.08f / g.size();
+    const float scale = g.size() == 64 ? .826f : 28.08f / g.size();
     for (int i = 0; i < g.size(); ++i) {
         const auto center = plotPoint(i, g.size());
         const auto base = rotate(translate(mat4(1), center), plotAngle(i, g.size()), vec3(0, 1, 0));

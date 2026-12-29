@@ -135,9 +135,10 @@ void Harbor::waterfront(be::scene::Stage& stage, float clock, float night, int r
     for (float sign : {-1.f, 1.f}) {
         for (int i = -5; i <= 5; ++i)
             if (i != -3 && i != 3 && i != -4 && i != 4)
-                stage.add(part("embankment"),
-                          at({i * .962f, 0, 1.315f * sign}) * yaw(sign < 0 ? 0 : pi<float>()));
-        stage.add(part("bridge"), at({3.45f * sign, 0, 0}), 0, vec3(1), finish());
+                stage.add(part("embankment"), at({i * .962f, 0, (route == 3 ? 1.91f : 1.315f) * sign}) *
+                                                  yaw(sign < 0 ? 0 : pi<float>()));
+        stage.add(part("bridge"), at({3.45f * sign, 0, 0}) * stretch({1, 1, route == 3 ? 1.35f : 1.f}), 0,
+                  vec3(1), finish());
         for (int k = 0; k < 8; ++k) {
             const float phase = clock * .56f + 1.46f * k;
             stage.add(part("ripple"), at({k * 1.214f - 4.38f + .17f * std::sin(phase), .221f,

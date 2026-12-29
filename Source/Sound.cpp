@@ -83,6 +83,18 @@ void Sound::play(Cue id, float gain, float pitch, float delay) {
 
 std::optional<Cue> Sound::eventSound(Event e, int map, Money value) {
     switch (e) {
+    case Event::RouteChosen: return value ? Cue::Ticket : Cue::Select;
+    case Event::TicketIssued:
+    case Event::Loaded: return Cue::Ticket;
+    case Event::Depart: return Cue::Boost;
+    case Event::NextPort: return Cue::Arrive;
+    case Event::Delivered:
+    case Event::Commission: return Cue::Collect;
+    case Event::Expired: return Cue::Pay;
+    case Event::Licensed: return Cue::Prize;
+    case Event::Tender: return Cue::Open;
+    case Event::TransitNews:
+    case Event::Extension: return Cue::Magic;
     case Event::BidWon:
     case Event::Zoned:
     case Event::Takeover:
@@ -176,6 +188,13 @@ void Sound::transition(const Game& old, const Game& g, int seat) {
             play(Cue::Debt);
             return;
         }
+    }
+    if (g.inTransit() && old.phase != g.phase) {
+        play(g.phase == Phase::Flying       ? Cue::Boost
+             : g.journey.ride == Ride::Boat ? Cue::Ferry
+                                            : Cue::Train,
+             .82f);
+        return;
     }
     if (old.phase == Phase::Walking && old.position() != g.position()) {
         if (g.phase == Phase::Arrived)

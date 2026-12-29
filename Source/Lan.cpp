@@ -1,4 +1,5 @@
 #include "Lan.hpp"
+#include "Network/Decision.hpp"
 #include "Core/Replay.hpp"
 #include "Network/Channel.hpp"
 #include <algorithm>
@@ -21,11 +22,18 @@ bool applyOrder(Game& game, int seat, Order order) {
         return game.defend(seat, order.index);
     }
     if (game.turn != seat) return false;
+    const be::net::Decision choice{game.decision, game.turn, 0, 45};
+    if (order.type >= Move::Route && !choice.accepts(seat, order.decision)) return false;
     switch (order.type) {
     case Move::Bid:
     case Move::Answer:
     case Move::Counter:
     case Move::Defend: return false;
+    case Move::Route:
+        return order.index >= 0 && order.index <= int(Ride::Express) && game.routeChoice(Ride(order.index));
+    case Move::Freight: return game.loadCargo(order.index);
+    case Move::Flight: return game.fly(order.index);
+    case Move::License: return game.tender(order.index);
     case Move::Propose:
         return game.propose({order.index, order.numbers[0], order.numbers[1], order.quantity, order.numbers[2]});
     case Move::Shop: return game.shop(order.index);
@@ -50,7 +58,7 @@ namespace {
 using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
 constexpr size_t maxPayload = 512 * 1024 + 256;
-constexpr auto hello = "RICHMAN/83";
+constexpr auto hello = "RICHMAN/90";
 std::string token() {
     std::random_device rd;
     std::string s;
@@ -95,6 +103,7 @@ struct Lan::Impl {
     uint64_t revision{};
     std::string pin, previous;
     std::vector<int> layout;
+    std::optional<RoutePlan> network;
     ReturnSeat cached;
     std::array<std::string, maxPlayers> keys;
     bool connectedAt(int i) const {
@@ -184,7 +193,7 @@ struct Lan::Impl {
             Order o;
             auto& n = o.numbers;
             if (op != 'C' || !(in >> id >> type >> o.index >> o.quantity >> n[0] >> n[1] >> n[2] >> o.decision) ||
-                type < 0 || type > int(Move::Counter)) {
+                type < 0 || type > int(Move::License)) {
                 p.channel->close();
                 return false;
             }
@@ -347,6 +356,9 @@ bool Lan::reconnect() {
     return join(saved.ip, saved.port, false, "@");
 }
 
+void Lan::transport(RoutePlan plan) {
+    if (owner() && status() == Status::Lobby) impl->network = plan;
+}
 void Lan::layout(const std::vector<int>& slots) {
     if (owner() && status() == Status::Lobby) impl->layout = slots;
 }
@@ -355,6 +367,7 @@ bool Lan::start(Game& game, std::uint32_t seed) {
     if (l.status != Status::Lobby || !l.host || l.connected < 2) return false;
     Game fresh(seed, l.map, l.cap, l.connected, l.sprint, l.advanced, l.skills);
     fresh.difficulty = l.difficulty;
+    if (l.network && !fresh.enableTraffic(*l.network)) return false;
     if (!l.layout.empty() && !fresh.setLayout(l.layout)) return false;
     fresh.english = game.english;
     fresh.muted = game.muted;

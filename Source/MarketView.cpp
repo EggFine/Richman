@@ -8,40 +8,6 @@ namespace {
 constexpr int itemIcon[]{Die + 4, Siren, TicketIcon, Orb, Key, Bars, House};
 }
 
-void Table::controls() {
-    const bool active = mine() && g.phase == Phase::Ready;
-    const auto& p = g.players[self()];
-    const bool management = g.advanced;
-    const std::string label[]{
-        tr("道具", "Items"), tr("交易", "Deal"), tr("经营", "Develop"), tr("3D 城市", "3D city"),
-        online() ? (smart ? tr("全程", "Full") : tr("简看", "Brief")) : tr("回放", "Replay")};
-    const int icons[]{TicketIcon, Coin, House, Car, SpeedIcon};
-    const Action actions[]{Store, Barter, Develop, CityView, online() ? SmartView : Replay};
-    const int first = management ? 0 : 3;
-    for (int i = first; i < 5; ++i) {
-        const bool enabled = i == 1   ? active && !g.offered
-                             : i == 4 ? (online() ? lan.owner() : tape.size() > 1)
-                                      : true;
-        Rect b{management ? 157.f + i * 118 : 502.f + (i - first) * 121, management ? 260.f : 218.f, 111, 41};
-        if (enabled) hit(b, actions[i]);
-        const bool over = enabled && page() == Page::Board && hot(b);
-        frame(b, 14, !enabled ? rgb(0xc3d0da) : over ? gold : paper, 3);
-        icon(icons[i], b.x + 23, b.y + 20, 25, 0, i == 4 ? blue : white);
-        text(label[i], b.x + 70, b.y + 19, 17, enabled ? ink : grey, .5f, 68);
-    }
-    if (management) {
-        const auto news = std::string(headlines[g.news](g.english));
-        const Rect headline{375, 221, 178, 30};
-        hit(headline, ReadNews);
-        box(headline, 13, hot(headline) ? blue : ink);
-        text(news + "  >", 464, 235, 16, gold, .5f, 163);
-        if (active && p.shields > 0) {
-            box({582, 222, 139, 30}, 14, green);
-            text(tr("免租 ", "Shields  ") + number(p.shields), 651, 235, 16, white);
-        }
-    }
-}
-
 int Table::cycleDeed(int owner, int from, int direction, bool allowNone) const {
     if (owner < 0 || owner >= g.count()) return -1;
     for (int j = 0; j <= g.size(); ++j) {
@@ -118,25 +84,24 @@ void Table::marketAction(Action a, int v) {
     case ReadNews: show(Page::Bulletin); break;
     case CityView: toggleCity(); break;
     case CityPlot: cityFocus(v); break;
-    case FollowCity:
-        director.follow = !director.follow;
-        director.selected = -1;
-        if (!director.follow) director.rig.goal = director.rig.current;
+    case FollowCity: cameraMode(camera() == 0 ? 1 : 0); break;
+    case OrbitHome:
+        director.reset();
+        cameraMode(0);
         break;
-    case OrbitHome: director.reset(); break;
     case Daylight: director.weather = Conditions((int(director.weather) + 1) % 5); break;
     case RotateCity: director.rig.goal.yaw += v * .32f; break;
     case CityZoom: director.zoom(v > 0 ? 1.19f : 1 / 1.19f); break;
     case BidValue:
         bidAmount = std::clamp<Money>(v == 0   ? g.reserve()
-                                      : v == 1 ? g.tiles[g.position()].price
+                                      : v == 1 ? g.auctionPrice()
                                       : v == 2 ? g.players[self()].cash
                                                : bidAmount + v,
                                       g.reserve(), std::max(g.reserve(), g.players[self()].cash));
         break;
     case AuctionBid: submit({Move::Bid, 0, v ? std::max(bidAmount, g.reserve()) : 0}); break;
     case ViewChoice:
-        preferCity = !preferCity;
+        initialCamera = (initialCamera + 1) % 3;
         saveView();
         break;
     case Difficulty: challenge = (challenge + 1) % 3; break;
@@ -196,7 +161,10 @@ void Table::marketAction(Action a, int v) {
     case SmartView:
         if (!online() || lan.owner()) smart = !smart;
         break;
-    case RulesMode: mode = (mode + 1) % 3; break;
+    case RulesMode:
+        mode = (mode + 1) % 3;
+        if (route == bayMap && mode == 0) mode = 1;
+        break;
     case WatchRoom: lan.join(ip, preferredPort, true, pin); break;
     case Rejoin: lan.reconnect(); break;
     case EditCode:
@@ -213,6 +181,8 @@ void Table::marketAction(Action a, int v) {
         }
         break;
     case EditBoard:
+        editSide = -1;
+        editorNotice.clear();
         swapFrom = -1;
         show(Page::Editor);
         break;
@@ -225,6 +195,8 @@ void Table::marketAction(Action a, int v) {
         }
         break;
     case ResetLayout:
+        routePlan = RoutePlan::standard(int(blueprint.size()));
+        editorNotice.clear();
         for (int j = 0; j < int(blueprint.size()); ++j) blueprint[j] = j;
         swapFrom = -1;
         break;
@@ -271,17 +243,25 @@ void Table::marketView() {
 }
 
 void Table::auctionView() {
-    const int i = g.position();
+    const bool rights = g.journey.tender >= 0;
+    const int i = rights ? g.journey.tender : g.position();
     const auto cashOnHand = g.players[self()].cash;
     const bool eligible = !observer() && g.canBid(self());
     const Money offer = std::max(g.reserve(), bidAmount);
-    panel({246, 86, 908, 716}, tr("密封拍卖", "Sealed auction"), Crown, false);
+    panel({246, 86, 908, 716}, rights ? tr("经营权拍卖", "Concession") : tr("密封拍卖", "Sealed auction"), Crown,
+          false);
     text(tr("每人一次，最高价成交", "One bid each. Highest wins."), 1112, 127, 20, grey, 1);
     box({281, 187, 838, 162}, 20, rgb(0xe3f2ef));
-    models.building(r, 0, {381, 254 + slide}, 188, -.55f + .35f * std::sin(time));
-    text(tileName(i), 488, 229, 33, ink, 0);
-    text(tr("原价  ", "List  ") + cash(g.tiles[i].price) + "     " + tr("租金  ", "Rent  ") + cash(g.rent(i)),
-         488, 297, 20, grey, 0, 352);
+    if (rights)
+        icon(Chart, 381, 255, 97);
+    else
+        models.building(r, 0, {381, 254 + slide}, 188, -.55f + .35f * std::sin(time));
+    text(rights ? hubName(i) : tileName(i), 488, 229, 30, ink, 0, 373);
+    if (rights)
+        text(tr("7 天经营期   收益上限  ", "7 days   Cap  ") + cash(g.quote(i) * 4), 488, 297, 20, grey, 0, 352);
+    else
+        text(tr("原价  ", "List  ") + cash(g.tiles[i].price) + "     " + tr("租金  ", "Rent  ") + cash(g.rent(i)),
+             488, 297, 20, grey, 0, 352);
     text(tr("起拍价", "Reserve"), 1075, 223, 20, grey, 1);
     text(cash(g.reserve()), 1075, 283, 35, green, 1);
     for (int j = 0; j < g.count(); ++j) {
@@ -478,7 +458,7 @@ void Table::shopView() {
         button({655, 560, 68, 52}, "<", Aim, ice, true, -1);
         button({1111, 560, 68, 52}, ">", Aim, ice, true, 1);
         const auto title =
-            steps     ? number(aim) + tr(" 步  ", " steps  ") + tileName((p.space + aim) % g.size())
+            steps     ? number(aim) + tr(" 步  ", " steps  ") + tileName(g.forward(p.space, aim))
             : aim < 0 ? tr("无可用目标", "No eligible deed")
                       : tileName(aim) + (item == Item::Takeover
                                              ? "  " + cash(g.tiles[aim].price * (g.deeds[aim].level + 1) * 3 / 2)
@@ -493,7 +473,7 @@ void Table::shopView() {
            ready && p.cash >= price && p.stock(item) < 9, 0, 21);
     const bool target = deed                    ? aim >= 0 && (item != Item::Takeover ||
                                             p.cash >= g.tiles[aim].price * (g.deeds[aim].level + 1) * 3 / 2)
-                        : item == Item::Barrier ? g.barriers[(p.space + aim) % g.size()] < 0
+                        : item == Item::Barrier ? g.barriers[g.forward(p.space, aim)] < 0
                                                 : item == Item::Dice && !p.prison && !p.rest;
     button({933, 651, 246, 68}, tr("立即使用", "Use item"), UseItem, blue,
            ready && p.stock(item) > 0 && (jailPass ? p.prison > 0 : target && !g.usedItem));

@@ -101,14 +101,14 @@ int main(int argc, char** argv) {
         be::audio::Output output(audio.mixer());
         Game game(smoke ? 1 : std::random_device{}());
         if (citySmoke) {
-            game = Game(83, 0, 6, 1, true, true, true);
+            game = Game(90, 3, 8, 1, true, true, true);
             game.day = 13;
             game.deeds[1] = {0, 1, false, Use::Shop};
-            game.deeds[8] = {1, 2, false, Use::Factory};
-            game.deeds[16] = {2, 4, false, Use::Landmark};
+            game.deeds[9] = {1, 2, false, Use::Factory};
+            game.deeds[17] = {2, 4, false, Use::Landmark};
             game.deeds[23] = {3, 3, false, Use::Hotel};
-            game.deeds[26] = {4, 5, false, Use::Bank};
-            for (int i = 1; i < game.count(); ++i) game.players[i].space = 4 * i;
+            game.deeds[39] = {4, 5, false, Use::Bank};
+            for (int i = 1; i < game.count(); ++i) game.players[i].space = 7 * i;
             hasSave = true;
         }
         if (!guest && !smoke) {
@@ -138,10 +138,8 @@ int main(int argc, char** argv) {
         if (smoke) {
             if (citySmoke) {
                 table.key(SDLK_RETURN);
-                if (!table.inCity()) table.key(SDLK_C);
                 table.tick(3);
-                if (!table.inCity() || table.page() != Page::Board)
-                    throw std::runtime_error("City view is unavailable");
+                if (table.page() != Page::Board) throw std::runtime_error("City view is unavailable");
             }
             table.draw();
             if (!screenshot.empty()) renderer.capture(screenshot);

@@ -11,7 +11,9 @@ void Table::restartClock() {
     Timeline clip;
     clip.tween(0, 0, 1, end);
     if (g.phase == Phase::Rolling) clip.at(.47f * end, 3).at(.61f * end, 1).at(.87f * end, 2);
-    if (g.phase == Phase::Walking) clip.parallel(Timeline{}.tween(1, 0, 1, end * .87f, Ease::Smooth));
+    if (g.phase == Phase::Walking || g.phase == Phase::Flying)
+        clip.parallel(Timeline{}.tween(1, 0, 1, end * .87f, Ease::Smooth));
+    if (g.inTransit()) clip.at(.18f * end, 4).at(.82f * end, 5);
     if (g.phase == Phase::Offer || g.phase == Phase::Deal)
         clip.parallel(Timeline{}.tween(2, 18, 0, .17f, Ease::OutCubic));
     if (g.phase == Phase::Ending && g.log.back().type == Event::BidWon)
@@ -25,7 +27,7 @@ void Table::remember() {
     auto state = g.save(true);
     if (state == tape.latest()) return;
     const auto kind = static_cast<uint32_t>(g.log.back().type);
-    const auto ms = uint32_t(std::clamp(duration(), .25f, 2.5f) * 1000);
+    const auto ms = uint32_t(std::clamp(duration(), .25f, 5.f) * 1000);
     if (!tape.append(state, {kind, ms})) tapeFull = true;
 }
 void Table::saveReplay() {
@@ -180,7 +182,7 @@ void Table::scrub(Point at) {
         dragX = at.x;
         return;
     }
-    if (cityMode && page() == Page::Board && dragX >= 0 && !replaying()) {
+    if (page() == Page::Board && dragX >= 0 && !replaying()) {
         director.selected = -1;
         director.rig.goal.yaw += (dragX - at.x) * .008f;
         dragX = at.x;
@@ -208,9 +210,5 @@ void Table::playbackBar() {
     button({1096, 808, 53, 43}, ">", MoveTape, ice, cursor + 1 < tape.size(), 1);
     button({1156, 808, 81, 43}, rate < 1 ? "0.5×" : number(int(rate)) + "×", ReplayRate, ice, true, 0, 17);
     button({1244, 808, 109, 43}, tr("退出", "Exit"), ReplayExit, white, true, 0, 17);
-    if (cityMode) return;
-    box({293, 692, 314, 57}, 18, ink);
-    text(tr("回放  第 ", "Replay   Day ") + number(g.day) + tr(" 天   ", "   ") + name(g.turn), 450, 719, 20,
-         white);
 }
 } // namespace rich

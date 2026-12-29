@@ -5,8 +5,8 @@
 namespace rich {
 std::string Game::save(bool network) const {
     std::ostringstream out;
-    out << "RICHMAN 5 " << (network ? std::minstd_rand(1) : random) << ' ' << map << ' ' << count() << ' ' << race
-        << ' ' << fund << ' ' << champion << '\n'
+    out << (traffic() ? "RICHMAN 6 " : "RICHMAN 5 ") << (network ? std::minstd_rand(1) : random) << ' ' << map
+        << ' ' << count() << ' ' << race << ' ' << fund << ' ' << champion << '\n'
         << turn << ' ' << day << ' ' << untilDraw << ' ' << jackpot << ' ' << int(phase) << ' ' << dice[0] << ' '
         << dice[1] << ' ' << steps << ' ' << card << ' ' << target << ' ' << english << ' ' << muted << ' '
         << int(pace) << '\n';
@@ -39,6 +39,23 @@ std::string Game::save(bool network) const {
     out << '\n'
         << deal.peer << ' ' << deal.give << ' ' << deal.want << ' ' << deal.cash << ' ' << deal.item << ' '
         << countered << ' ' << difficulty << '\n';
+    if (traffic()) {
+        const auto& plan = journey.map->plan;
+        for (int n : plan.exits) out << n << ' ';
+        for (int n : plan.bends) out << n << ' ';
+        for (int j = 0; j < size(); ++j) out << plan.hubFrom[j] << ' ';
+        out << plan.startCash << ' ' << plan.payday << ' ' << plan.reverse << ' ' << journey.next << ' '
+            << int(journey.ride) << ' ' << journey.used << ' ' << journey.offered << ' ' << journey.tendered
+            << ' ' << journey.tender << '\n';
+        for (auto v : journey.volume) out << v << ' ';
+        for (const auto& p : players)
+            out << p.boarding << ' ' << p.cargo.type << ' ' << p.cargo.goal << ' ' << p.cargo.remaining << ' '
+                << p.cargo.fresh << '\n';
+        for (int j = 0; j < size(); ++j) {
+            const auto& l = journey.leases[j];
+            out << l.owner << ' ' << l.until << ' ' << l.paid << '\n';
+        }
+    }
     out << log.size() << '\n';
     for (const auto& e : log)
         out << e.day << ' ' << e.player << ' ' << int(e.type) << ' ' << e.index << ' ' << e.amount << '\n';
@@ -53,14 +70,14 @@ std::optional<Game> Game::load(std::string_view data, bool publicState) {
     std::string tag;
     int version, stage, speed;
     std::uint64_t state;
-    if (!(in >> tag >> version >> state) || tag != "RICHMAN" || (version < 1 || version > 5) ||
+    if (!(in >> tag >> version >> state) || tag != "RICHMAN" || (version < 1 || version > 6) ||
         state < std::minstd_rand::min() || state > std::minstd_rand::max())
         return {};
     if (version >= 2) {
         int seats;
         if (!(in >> g.map >> seats >> g.race >> g.fund >> g.champion) || seats < 2 || seats > maxPlayers ||
-            g.map < 0 || g.map >= int(std::size(maps)) || g.fund < 0 || g.fund > 100'000'000'000 ||
-            g.champion < -1 || g.champion >= seats)
+            g.map < 0 || g.map >= int(std::size(maps)) || (g.map == bayMap && version < 6) || g.fund < 0 ||
+            g.fund > 100'000'000'000 || g.champion < -1 || g.champion >= seats)
             return {};
         g.tiles.assign(maps[g.map].begin(), maps[g.map].end());
         g.layout.resize(g.tiles.size());
@@ -79,12 +96,14 @@ std::optional<Game> Game::load(std::string_view data, bool publicState) {
         g.untilDraw > 7 || g.jackpot < basePot || g.jackpot > 100'000'000'000 || stage < 0 ||
         stage > (version < 3    ? int(Phase::Over)
                  : version == 3 ? int(Phase::Arrived)
-                                : int(Phase::Defense)))
+                 : version < 6  ? int(Phase::Defense)
+                                : int(Phase::Flying)))
         return {};
     g.phase = Phase(stage);
     if (version >= 2 && ((g.phase == Phase::Over) != (g.champion >= 0))) return {};
     if (g.dice != Dice{} && std::ranges::any_of(g.dice, [](int d) { return d < 1 || d > 6; })) return {};
-    const bool moving = g.phase == Phase::Walking || g.phase == Phase::Rolling || g.phase == Phase::Rolled;
+    const bool moving = g.phase == Phase::Junction || (g.phase == Phase::Dock && g.steps > 0) ||
+                        g.phase == Phase::Walking || g.phase == Phase::Rolling || g.phase == Phase::Rolled;
     if (moving ? (g.steps < 1 || g.steps > std::max(3, g.dice[0] + g.dice[1])) : g.steps != 0) return {};
     if ((g.phase == Phase::Ready || g.phase == Phase::Trading) && g.dice != Dice{}) return {};
     if (g.phase == Phase::Rolled && g.steps != g.dice[0] + g.dice[1]) return {};
@@ -157,6 +176,33 @@ std::optional<Game> Game::load(std::string_view data, bool publicState) {
         if (!(in >> t.peer >> t.give >> t.want >> t.cash >> t.item)) return {};
         if (version >= 5 && (!(in >> g.countered >> g.difficulty) || g.difficulty < 0 || g.difficulty > 2))
             return {};
+        if (version == 6) {
+            RoutePlan plan;
+            for (int& n : plan.exits)
+                if (!(in >> n)) return {};
+            for (int& n : plan.bends)
+                if (!(in >> n)) return {};
+            for (int j = 0; j < g.size(); ++j)
+                if (!(in >> plan.hubFrom[j])) return {};
+            auto& trip = g.journey;
+            int vehicle;
+            if (!(in >> plan.startCash >> plan.payday >> plan.reverse >> trip.next >> vehicle >> trip.used >>
+                  trip.offered >> trip.tendered >> trip.tender) ||
+                !plan.valid(g.size()) || vehicle < 0 || vehicle > int(Ride::Express))
+                return {};
+            trip.map = std::make_shared<TransportMap>(g.size(), plan);
+            trip.ride = Ride(vehicle);
+            for (int& n : trip.volume)
+                if (!(in >> n) || n < 0 || n > 99) return {};
+            for (auto& p : g.players)
+                if (!(in >> p.boarding >> p.cargo.type >> p.cargo.goal >> p.cargo.remaining >> p.cargo.fresh))
+                    return {};
+            for (int j = 0; j < g.size(); ++j) {
+                auto& l = trip.leases[j];
+                if (!(in >> l.owner >> l.until >> l.paid)) return {};
+            }
+            if (!g.validTraffic()) return {};
+        }
         if (!g.validExpansion(publicState)) return {};
     }
     // A restored decision must actually have a way forward.
@@ -181,7 +227,7 @@ std::optional<Game> Game::load(std::string_view data, bool publicState) {
     for (auto& e : g.log) {
         int type;
         if (!(in >> e.day >> e.player >> type >> e.index >> e.amount) || type < 0 ||
-            type > int(Event::Countered) || e.day < 1 || e.day > g.day || e.player < 0 || e.player >= g.count() ||
+            type > int(Event::Extension) || e.day < 1 || e.day > g.day || e.player < 0 || e.player >= g.count() ||
             e.amount < -1'000'000'000'000 || e.amount > 100'000'000'000'000'000)
             return {};
         e.type = Event(type);
@@ -193,6 +239,7 @@ std::optional<Game> Game::load(std::string_view data, bool publicState) {
              e.type == Event::Accepted || e.type == Event::Declined) &&
             e.index >= g.count())
             return {};
+        if (e.type == Event::TransitNews && e.index > int(Bulletin::Fuel)) return {};
         if (e.type == Event::News && e.index >= int(std::size(headlines))) return {};
         if (e.type == Event::BoughtItem && e.index >= itemCount) return {};
         if (e.type == Event::Zoned && (e.amount < 0 || e.amount >= int(developments.size()))) return {};
@@ -207,7 +254,9 @@ std::optional<Game> Game::load(std::string_view data, bool publicState) {
 
 bool Game::validExpansion(bool publicState) const {
     if (news < 0 || news >= int(std::size(headlines)) || (guided && (guided < 2 || guided > 12)) ||
-        (guided && (!usedItem || (phase != Phase::Ready && phase != Phase::Deal && phase != Phase::Trading))) ||
+        (guided &&
+         (!usedItem || (phase != Phase::Ready && phase != Phase::Deal && phase != Phase::Trading &&
+                        phase != Phase::Flying && !(phase == Phase::Auction && journey.tender >= 0)))) ||
         (!advanced && (skills || offered || usedItem || zoned || news || guided || phase >= Phase::Auction)))
         return false;
     if (phase == Phase::Deal) {
@@ -221,7 +270,8 @@ bool Game::validExpansion(bool publicState) const {
             return false;
     }
     if (phase == Phase::Auction &&
-        (!city(position()) || deeds[position()].owner != -1 || auction.answered() == maxPlayers))
+        ((journey.tender < 0 && (!city(position()) || deeds[position()].owner != -1)) ||
+         auction.answered() == maxPlayers))
         return false;
     for (int i = 0; i < maxPlayers; ++i) {
         const auto n = auction.bids[i];

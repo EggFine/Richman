@@ -85,7 +85,8 @@ enum class Page {
     Business,
     Editor,
     Bulletin,
-    Collection
+    Collection,
+    TravelDesk
 };
 enum class Action {
     Home,
@@ -188,7 +189,24 @@ enum class Action {
     CollectionItem,
     CollectionMode,
     CollectionLevel,
-    CollectionLight
+    CollectionLight,
+    Travel,
+    PickRide,
+    TakeOrder,
+    TakeFlight,
+    LeaseBid,
+    DeskTab,
+    DeskPage,
+    TrackEdit,
+    RouteEdit,
+    PathBend,
+    ReverseRoute,
+    SwapStation,
+    ShareMap,
+    PasteMap,
+    ChangeCash,
+    ChangeSalary,
+    EditRoutes
 };
 struct Button {
     Action action;
@@ -199,7 +217,6 @@ struct Button {
 std::string number(Money n);
 std::string cash(Money n);
 std::string ticketText(Ticket t);
-Rect cell(int i, int size = spaces);
 
 class Table {
   public:
@@ -214,7 +231,11 @@ class Table {
     void draw();
     void scrub(Point at);
     void pan(Point delta);
-    bool inCity() const { return cityMode; }
+    Point plotCenter(int index) const {
+        const auto q = director.frame.view.project(plotPoint(index, g.size()) + glm::vec3(0, .42f, 0));
+        return {q.x, q.y};
+    }
+    int camera() const { return director.strategy ? 2 : director.follow ? 0 : 1; }
     void pointer(Point at) {
         mouse = at;
         if (atTitle && at.x >= 0) choice = -1;
@@ -253,8 +274,6 @@ class Table {
     void saveOptions();
     void newGame();
     void startSession();
-    void actorBadge();
-    void turnPanel();
     void advanceTurn();
     bool canStep() const;
     bool manual() const { return g.pace == Pace::Step; }
@@ -265,16 +284,11 @@ class Table {
     void leaveRoom();
     void resetView();
     void roomKey(SDL_Keycode);
-    Rect square(int i) const { return cell(i, g.size()); }
     void standings();
     void ranking();
-    int occupancy(int i) const;
-    void effects();
-    void scenery(float edge);
     void particles(Point center, float t, int count, bool shower = false);
     int burstTile = -1;
     float burst{}, landTime{}, pageTime = 1, turnTime = 1;
-    std::array<float, 40> hover{};
     Page painted = Page::Board;
     float slide{};
     bool spectatorCard{};
@@ -284,7 +298,18 @@ class Table {
     Point mouse{-1, -1};
     be::ui::Controls<Button> buttons;
     be::animation::Player animation;
-    bool smart{}, cityMode{}, preferCity = true;
+    bool smart{}, transitEnabled = true;
+    int initialCamera{}, previewRoute{}, deskTab{}, deskPage{}, editSide = -1;
+    RoutePlan routePlan;
+    std::string editorNotice;
+    void cameraMode(int);
+    void routing();
+    void travelView();
+    void transitLabels();
+    void travelKey(SDL_Keycode);
+    void travelAction(Action, int);
+    bool deciding() const { return g.phase == Phase::Junction || g.phase == Phase::Dock; }
+    std::string hubName(int) const;
     CityDirector director;
     float cityClock{}, buildTime = 1;
     int buildPlot = -1;
@@ -318,7 +343,6 @@ class Table {
     void discovery(float seconds);
     bool observer() const { return online() ? lan.watching() : replaying() && replayLan && replaySeat < 0; }
     void restartClock();
-    void controls();
     void bulletin();
     void marketView();
     void shopView();
@@ -337,6 +361,9 @@ class Table {
     bool architecture{}, nightPreview{};
     float azimuth = -.64f;
     void editorView();
+    void editRoutes();
+    void editStations();
+    void editorAction(Action, int);
     be::Replay tape;
     std::optional<be::Replay> soloTape;
     std::optional<Game> live;
@@ -395,10 +422,6 @@ class Table {
                 int size = 22);
     void circleButton(float x, float y, int sprite, Action, bool on = false);
 
-    void boardView();
-    void tile(int);
-    void center();
-    void tokens();
     void side();
     void player(int);
     void feed(bool expanded);

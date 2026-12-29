@@ -469,40 +469,6 @@ void Models::card(be::Renderer2D& r, bool fate, float t, float offset) {
     draw(r, "event", {700, 445 + offset - 36 * std::sin(t * pi)}, 856 * (.62f + .38f * ease));
 }
 
-void Models::roll(be::Renderer2D& r, Dice face, float phase, float time) {
-    if (!face[0]) face = {5, 2};
-    const bool spin = phase < 1;
-    for (int i = 0; i < 2; ++i) {
-        const float sign = i == 0 ? -1.f : 1.f;
-        const float t = std::clamp(phase * (i ? 1.f : 1.06f), 0.f, 1.f);
-        const auto leap = [](float u) { return 4 * u * (1 - u); };
-        const float jump = t < .61f   ? leap(t / .61f) * 94
-                           : t < .87f ? leap((t - .61f) / .26f) * 23
-                                      : leap((t - .87f) / .13f) * 6;
-        const float x = 450 + sign * (69 + std::sin(pi * t) * (35 + 6 * sign));
-        const float y = 510 - jump + (spin || face != Dice{5, 2} ? 0.f : 2 * std::sin(time * 2 + i));
-        const float range = std::max(0.f, 1 - t);
-        const auto name = "die" + std::to_string(i);
-        if (rolling || spin || face != shown) {
-            const mat4 base = rz(-sign * .14f) * rx(-.41f) * ry(sign * .376f);
-            const float speed = range * range;
-            const mat4 twist = rx(speed * tau * 2) * ry(sign * speed * tau) * rz(sign * speed * tau);
-            const mat4 settle = rx(.19f * std::sin(t * 9 * pi) * range);
-            const auto from = glm::quat_cast(glm::transpose(side(i ? 2 : 5)));
-            const auto to = glm::quat_cast(glm::transpose(side(face[i])));
-            const mat4 pose = glm::mat4_cast(glm::slerp(from, to, 1.f - speed));
-            paint(r, name, die, settle * base * twist * pose, 1.8f, 224, .19f);
-        }
-        const float width = 116 - jump * .36f;
-        for (int j = 0; j < 3; ++j)
-            r.image("pieces", {x - width / 2 - j * 4, 553.f - j * 3, width + j * 8, 22.f + j * 6},
-                    {8, 34, 62, uint8_t(52 - jump * .32f)}, 0, false, be::Rect2D{200, 0, 200, 200});
-        draw(r, name, {x, y}, 169 + jump * .18f);
-    }
-    shown = face;
-    rolling = spin;
-}
-
 // The board uses an orthographic lens. Cull groups outside both the camera
 // and the ground swept by their shadow before submitting any vertex data.
 void Models::gather(const be::scene::View& view, vec3 sun, bool high) {
@@ -512,7 +478,7 @@ void Models::gather(const be::scene::View& view, vec3 sun, bool high) {
     const glm::vec2 shadowOffset = glm::vec2(view.vp * glm::vec4(drift, 0));
     const be::Mesh* previous = nullptr;
     Bounds current{};
-    for (const auto& instance : stage.models(true)) {
+    for (const auto& instance : stage.models(true, layerMask)) {
         if (previous != instance.mesh) {
             previous = instance.mesh;
             const auto alt = harbor.distant.find(previous);
@@ -667,7 +633,9 @@ void Models::city(be::Renderer2D& r, const Game& g, const CityFrame& f) {
         const bool winter = f.conditions == Conditions::Snow;
         const vec3 sun{light.direction.x, std::max(.39f, light.direction.y), light.direction.z};
         const float angle = std::atan2(f.view.eye.x - f.view.focus.x, f.view.eye.z - f.view.focus.z);
-        const float pad = 28.08f / g.size();
+        const bool bayBoard = g.map == bayMap;
+        const float worldScale = bayBoard ? 1.5f : 1.f;
+        const float pad = bayBoard ? .826f : 28.08f / g.size();
         stage.clear();
         auto pose = [](vec3 pos, float heading, float size) {
             return glm::scale(glm::translate(mat4(1), pos) * ry(heading), vec3(size));
@@ -675,9 +643,20 @@ void Models::city(be::Renderer2D& r, const Game& g, const CityFrame& f) {
         auto place = [&](const be::Mesh& mesh, vec3 pos, float size, float heading = 0, vec3 tint = vec3(1)) {
             return stage.add(&mesh, pose(pos, heading, size), be::scene::root, tint);
         };
-        place(islandBase, {}, 1, 0, winter ? vec3(1.14f, 1.23f, 1.48f) : vec3(1));
+        stage.add(&islandBase, glm::scale(mat4(1), {worldScale, 1, worldScale}), 0,
+                  winter     ? vec3(1.14f, 1.23f, 1.48f)
+                  : bayBoard ? vec3(.86f, 1.04f, 1.07f)
+                             : vec3(1));
         const float night = 1 - light.day;
-        harbor.waterfront(stage, clock, night, g.map, !f.overview);
+        if (!f.subterranean) harbor.waterfront(stage, clock, night, g.map, !f.overview);
+        std::array<bool, maxSpaces> aheadNodes{};
+        if (g.phase == Phase::Walking || g.phase == Phase::Rolled) {
+            for (const auto& option : g.options())
+                if (option.ride == g.journey.ride) {
+                    for (int node : option.path) aheadNodes[node] = true;
+                    break;
+                }
+        }
         for (int i = 0; i < g.size(); ++i) {
             const auto& d = g.deeds[i];
             const auto pos = plotPoint(i, g.size());
@@ -685,14 +664,17 @@ void Models::city(be::Renderer2D& r, const Game& g, const CityFrame& f) {
             const auto shade = d.owner < 0 ? pigment(g.city(i) ? 0xffedcb : 0x75dcee) : pigment(colors[d.owner]);
             const auto lane = plotPoint(i, g.size(), 5.92f);
             const int ahead = (i + g.size() - g.position()) % g.size();
-            const bool trail =
-                (g.phase == Phase::Rolled || g.phase == Phase::Walking) && ahead > 0 && ahead <= g.steps;
+            const bool trail = aheadNodes[i];
             place(lot, pos, pad, heading, trail ? pigment(0xffc236) : shade);
             if (trail) {
                 place(marker, lane + vec3(0, .086f, 0), .414f + .061f * std::sin(6 * clock - ahead), 0,
                       vec3(2, 1.1f, .03f));
             }
             if (g.barriers[i] >= 0) place(roadBlock, lane, 1, heading);
+            if (f.strategic) {
+                if (d.owner >= 0) place(flag, pos + vec3(-.48f, .15f, 0), .52f, 0, pigment(colors[d.owner]));
+                continue;
+            }
             if (!g.city(i)) {
                 place(marker, pos + vec3(0, .21f, 0), pad, 0, pigment(i ? 0xffb13e : 0x09b588));
                 continue;
@@ -740,6 +722,7 @@ void Models::city(be::Renderer2D& r, const Game& g, const CityFrame& f) {
             const auto& person = g.players[id];
             if (person.out) continue;
             const bool active = id == g.turn;
+            if (active && g.inTransit()) continue;
             const int here = person.space;
             int rank = 0, total = 0;
             for (int j = 0; j < g.count(); ++j)
@@ -756,87 +739,103 @@ void Models::city(be::Renderer2D& r, const Game& g, const CityFrame& f) {
             const auto off = mat3(ry(heading)) * vec3((rank % cols - .5f * (cols - 1)) * scale * 2.17f, 0,
                                                       (rank / cols - .5f * (rows - 1)) * scale * 1.34f);
             const auto position = (active ? f.driver : plotPoint(here, g.size(), 5.94f)) + off * departure;
-            const bool corner = (here + 1) % (g.size() / 4) == 0;
+            const bool corner = bayBoard ? here % 16 == 11 : (here + 1) % (g.size() / 4) == 0;
             const float steering = corner && driving ? glm::smoothstep(.58f, 1.f, f.movement) : 0.f;
-            const float direction = heading + pi - steering * pi * .5f;
+            const float direction = driving && (g.journey.ride == Ride::Branch || (bayBoard && here % 16 >= 12))
+                                        ? f.heading
+                                        : heading + pi - steering * pi * .5f;
             const float look = std::clamp(std::remainder(angle - direction - pi * .5f, tau), -.89f, .89f);
-            const float distance = (here + (driving ? f.movement : 0.f)) * 47.52f / g.size();
+            const float distance =
+                (here + (driving ? f.movement : 0.f)) * (bayBoard ? 71.28f / 48 : 47.52f / g.size());
             harbor.driver(stage, id, position + vec3(0, .026f, 0), direction, scale, distance, clock,
                           4 * steering * (1 - steering), look,
                           active && (g.phase == Phase::Arrived || g.phase == Phase::Offer), driving);
         }
-        for (int i = -2; i <= 2; ++i)
-            for (int sign : {-1, 1}) {
-                const int level = std::min((i + sign + 4 + g.map) % 6, 1 + g.day / 5);
-                const vec3 pos{i * 1.72f, .17f, sign * 3.2f};
-                if (sign < 0 && i == 0) {
-                    place(landmarks[g.map], pos, 1);
-                    if (g.map == 2)
-                        place(spark, pos + vec3(.43f * std::sin(clock), 2.61f, .43f * std::cos(clock)), .126f, 0,
-                              vec3(4, 3, 1));
-                } else if (sign < 0 && g.map == 1 && std::abs(i) == 1)
-                    place(*harbor.part("linden"), pos + vec3(float(i) * .88f, 0, 0), 1.15f);
-                else if (g.map == 2 && std::abs(i) == 2)
-                    place(*harbor.part("palm"), pos, 1.25f);
-                else if (g.day < 5 && (i + sign) % 2 == 0)
-                    place(*harbor.part(g.map == 2 ? "palm" : "maple"), pos, 1.21f);
-                else {
-                    constexpr Use neighborhood[3][5]{
-                        {Use::Home, Use::Hotel, Use::Home, Use::Hotel, Use::Shop},
-                        {Use::Factory, Use::Bank, Use::Shop, Use::Landmark, Use::Bank},
-                        {Use::Home, Use::Shop, Use::Hotel, Use::Home, Use::Hotel}};
-                    const int kind = (i + 2 + (sign < 0 ? 2 : 0)) % 5;
-                    harbor.lot(stage, pose(pos, sign > 0 ? 0 : pi, .826f), neighborhood[g.map][kind],
-                               g.map == 2 ? level % 2 : std::min(level, 3), 1, night);
+        if (!f.subterranean) {
+            for (int i = -2; i <= 2; ++i)
+                for (int sign : {-1, 1}) {
+                    const int level =
+                        f.strategic ? 0
+                                    : std::min((i + sign + 4 + g.map) % 6,
+                                               1 + g.day / 5 + (g.traffic() ? g.activity(i < 0 ? 1 : 3) : 0));
+                    const vec3 pos{i * 1.72f, .17f, sign * 3.2f};
+                    if (sign < 0 && i == 0) {
+                        place(landmarks[bayBoard ? 0 : g.map], pos, f.strategic ? .83f : 1);
+                        if (g.map == 2)
+                            place(spark, pos + vec3(.43f * std::sin(clock), 2.61f, .43f * std::cos(clock)), .126f,
+                                  0, vec3(4, 3, 1));
+                    } else if (sign < 0 && g.map == 1 && std::abs(i) == 1)
+                        place(*harbor.part("linden"), pos + vec3(float(i) * .88f, 0, 0), 1.15f);
+                    else if (g.map == 2 && std::abs(i) == 2)
+                        place(*harbor.part("palm"), pos, 1.25f);
+                    else if (g.day < 5 && (i + sign) % 2 == 0)
+                        place(*harbor.part(g.map == 2 ? "palm" : "maple"), pos, 1.21f);
+                    else {
+                        constexpr Use neighborhood[3][5]{
+                            {Use::Home, Use::Hotel, Use::Home, Use::Hotel, Use::Shop},
+                            {Use::Factory, Use::Bank, Use::Shop, Use::Landmark, Use::Bank},
+                            {Use::Home, Use::Shop, Use::Hotel, Use::Home, Use::Hotel}};
+                        const int kind = (i + 2 + (sign < 0 ? 2 : 0)) % 5;
+                        harbor.lot(stage, pose(pos, sign > 0 ? 0 : pi, .826f),
+                                   neighborhood[bayBoard ? (sign > 0 ? 0 : 1) : g.map][kind],
+                                   g.map == 2 ? level % 2 : std::min(level, 3), 1, night);
+                    }
                 }
+            if (bayBoard) {
+                place(landmarks[1], {-3.09f, .22f, -2.16f}, .7f, pi / 3);
+                place(landmarks[2], {3.75f, .2f, 2.09f}, .76f);
             }
-        constexpr std::array<vec3, 4> path{
-            {{5.04f, .17f, 5.04f}, {-5.04f, .17f, 5.04f}, {-5.04f, .17f, -5.04f}, {5.04f, .17f, -5.04f}}};
-        for (int k = 0; k < 3; ++k) {
-            const auto carPose = be::scene::along(path, clock * 1.49f + 12.628f * k);
-            place(motor, carPose.position * .911f + vec3(0, .23f, 0), .35f,
-                  std::atan2(-carPose.direction.z, carPose.direction.x));
-        }
-        place(train, {std::fmod(clock * 1.6f, 21.f) - 10.5f, .44f, 8.96f}, .88f);
-        // Project the mirrored sail onto the water along the orthographic eye ray.
-        // Keep a small depth offset so the moving ripple strips remain visible.
-        const float wave = .64f * clock;
-        const float speed = std::cos(wave);
-        const vec3 berth{2.29f * std::sin(wave), .486f + .014f * std::cos(5.4f * clock), .05f};
-        const auto hullPose =
-            pose(berth, .21f + .038f * std::sin(wave), .67f) * rx(.051f * std::sin(3.1f * clock));
-        stage.add(&boat, hullPose);
-        const auto sight = glm::normalize(f.view.eye - f.view.focus);
-        const vec3 mirror{-sight.x + .04f * std::sin(5 * clock), std::max(.83f, sight.y), -sight.z};
-        const auto projection = be::scene::groundShadow(hullPose, mirror, .211f);
-        stage.add(&reflection, projection, 0, vec3(.86f), {.97f, .02f});
-        for (float bankSide : {-1.f, 1.f})
-            for (int j = 0; j < 4; ++j) {
-                const float t = std::fmod(j * .25f + clock * .66f, 1.f);
-                const float drift = speed * (.45f + .99f * t);
-                const float spread = .16f + .29f * t;
-                auto wake = glm::translate(mat4(1), {berth.x - drift, .227f, .05f + bankSide * spread}) *
-                            ry(bankSide * speed * .37f);
-                stage.add(&foam, glm::scale(wake, {.34f * (1 - t) + .025f, .18f, .057f}), 0,
-                          glm::mix(pigment(0x36bbd7), vec3(1), std::abs(speed) * (1 - t)));
+            constexpr std::array<vec3, 4> path{
+                {{5.04f, .17f, 5.04f}, {-5.04f, .17f, 5.04f}, {-5.04f, .17f, -5.04f}, {5.04f, .17f, -5.04f}}};
+            for (int k = 0; k < 3; ++k) {
+                const auto carPose = be::scene::along(path, clock * 1.49f + 12.628f * k);
+                place(motor, carPose.position * .911f + vec3(0, .23f, 0), .35f,
+                      std::atan2(-carPose.direction.z, carPose.direction.x));
             }
-        place(pier, {-.4f, -.15f, -8.89f}, .87f);
-        for (int k = 0; k < std::min(5, 1 + g.day / 6); ++k) {
-            const float a = clock * .069f + k * 2.397f;
-            const vec3 pos{13.38f * std::sin(a), -.04f + .054f * std::sin(a * 95), 13.38f * std::cos(a)};
-            place(boat, pos, 1.f, a + .12f);
-            for (float sideSign : {-1.f, 1.f})
-                for (int j = 1; j <= 3; ++j) {
-                    const auto tail =
-                        pos + mat3(ry(a)) * vec3(-.57f - j * .33f, -.24f, sideSign * (.14f + .104f * j));
-                    stage.add(&foam, glm::scale(pose(tail, a + sideSign * .31f, 1),
-                                                vec3(.394f - .054f * j, .48f, .113f)));
+            place(train, {(std::fmod(clock * 1.6f, 21.f) - 10.5f) * worldScale, .44f, 8.96f * worldScale}, .88f);
+            // Project the mirrored sail onto the water along the orthographic eye ray.
+            // Keep a small depth offset so the moving ripple strips remain visible.
+            const float wave = .64f * clock;
+            const float speed = std::cos(wave);
+            const vec3 berth{2.29f * std::sin(wave), .486f + .014f * std::cos(5.4f * clock), .05f};
+            const auto hullPose =
+                pose(berth, .21f + .038f * std::sin(wave), .67f) * rx(.051f * std::sin(3.1f * clock));
+            stage.add(&boat, hullPose);
+            const auto sight = glm::normalize(f.view.eye - f.view.focus);
+            const vec3 mirror{-sight.x + .04f * std::sin(5 * clock), std::max(.83f, sight.y), -sight.z};
+            const auto projection = be::scene::groundShadow(hullPose, mirror, .211f);
+            stage.add(&reflection, projection, 0, vec3(.86f), {.97f, .02f});
+            for (float bankSide : {-1.f, 1.f})
+                for (int j = 0; j < 4; ++j) {
+                    const float t = std::fmod(j * .25f + clock * .66f, 1.f);
+                    const float drift = speed * (.45f + .99f * t);
+                    const float spread = .16f + .29f * t;
+                    auto wake = glm::translate(mat4(1), {berth.x - drift, .227f, .05f + bankSide * spread}) *
+                                ry(bankSide * speed * .37f);
+                    stage.add(&foam, glm::scale(wake, {.34f * (1 - t) + .025f, .18f, .057f}), 0,
+                              glm::mix(pigment(0x36bbd7), vec3(1), std::abs(speed) * (1 - t)));
                 }
+            place(pier, {-.4f, -.15f, -8.89f * worldScale}, .87f);
+            for (int k = 0; k < std::min(5, 1 + g.day / 6); ++k) {
+                const float a = clock * .069f + k * 2.397f;
+                const vec3 pos{13.38f * worldScale * std::sin(a), -.04f + .054f * std::sin(a * 95),
+                               13.38f * worldScale * std::cos(a)};
+                place(boat, pos, 1.f, a + .12f);
+                for (float sideSign : {-1.f, 1.f})
+                    for (int j = 1; j <= 3; ++j) {
+                        const auto tail =
+                            pos + mat3(ry(a)) * vec3(-.57f - j * .33f, -.24f, sideSign * (.14f + .104f * j));
+                        stage.add(&foam, glm::scale(pose(tail, a + sideSign * .31f, 1),
+                                                    vec3(.394f - .054f * j, .48f, .113f)));
+                    }
+            }
+            const auto flight = glm::translate(mat4(1), vec3(std::fmod(clock * 2.14f + 24, 66.f) - 33,
+                                                             3.95f + .2f * std::sin(clock), -3.46f)) *
+                                ry(-.16f) * rx(.16f * std::cos(.53f * clock));
+            stage.add(aircraft.get(), flight);
         }
-        const auto flight = glm::translate(mat4(1), vec3(std::fmod(clock * 2.14f + 24, 66.f) - 33,
-                                                         3.95f + .2f * std::sin(clock), -3.46f)) *
-                            ry(-.16f) * rx(.16f * std::cos(.53f * clock));
-        stage.add(aircraft.get(), flight);
+        layerMask = f.subterranean ? 2u : 1u;
+        if (g.traffic()) transitScene(g, f);
         if (throwing) {
             // Wind down the rotation onto the already accepted faces. Rebounds follow ballistic arcs.
             const float t = g.phase == Phase::Rolled ? 1 : std::clamp(f.progress, 0.f, 1.f);
@@ -878,7 +877,7 @@ void Models::city(be::Renderer2D& r, const Game& g, const CityFrame& f) {
         gather(f.view, sun, f.highQuality);
         be::Layer3D layer{visible};
         layer.preferGpu = true;
-        layer.shadowRadius = 15;
+        layer.shadowRadius = f.strategic ? 0.f : 15.f * worldScale;
         layer.antialias = f.highQuality;
         layer.eye = f.view.eye;
         layer.viewProjection = f.view.vp;

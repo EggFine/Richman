@@ -70,7 +70,10 @@ inline constexpr std::array<Tile, 28> board{{
 }};
 inline constexpr int maxPlayers = 8;
 inline constexpr int seasonDays = 30;
-inline constexpr Label routes[]{{"经典环线", "Classic"}, {"神州高铁", "Grand Tour"}, {"海岛假日", "Island Hop"}};
+inline constexpr Label routes[]{{"经典环线", "Classic"},
+                                {"神州高铁", "Grand Tour"},
+                                {"海岛假日", "Island Hop"},
+                                {"海湾都市圈", "Bay Metropolis"}};
 inline constexpr Tile ferry{{"快线", "Express"}, Kind::Ferry}, shield{{"保险", "Shield"}, Kind::Shield},
     bank{{"银行", "Bank"}, Kind::Savings}, toll{{"路桥费", "Toll"}, Kind::Toll},
     pool{{"聚宝盆", "Fund"}, Kind::Pool}, boost{{"加速", "Boost"}, Kind::Boost};
@@ -150,7 +153,51 @@ inline constexpr std::array<Tile, 36> islands{{board[0],
                                                toll,
                                                {{"烟台", "Yantai"}, Kind::City, 3900, 320},
                                                board[26]}};
-inline constexpr std::span<const Tile> maps[]{board, rail, islands};
+inline constexpr std::array<Tile, 64> bay = [] {
+    constexpr Label names[]{{"海关", "Customs"},       {"望潮湾", "Tidewatch"},  {"海事馆", "Maritime"},
+                            {"南湾", "Southport"},     {"货栈", "Quayside"},     {"珍珠湾", "Pearl Bay"},
+                            {"启航路", "Sailing"},     {"海星湾", "Starfish"},   {"海风里", "Seabreeze"},
+                            {"珊瑚湾", "Coral Bay"},   {"南码头", "South Dock"}, {"水手街", "Sailors"},
+                            {"帆影路", "Sails"},       {"鱼市", "Fish Market"},  {"灯塔角", "Beacon"},
+                            {"船坞", "Slipway"},       {"监狱", "Jail"},         {"西门", "West Gate"},
+                            {"西站", "West Rail"},     {"机坪区", "Airfield"},   {"钢铁街", "Ironworks"},
+                            {"车城", "Motor City"},    {"铸造街", "Foundry"},    {"新港", "New Port"},
+                            {"齿轮街", "Gears"},       {"星火坊", "Spark"},      {"西码头", "West Dock"},
+                            {"蓝领街", "Blue Collar"}, {"仓前街", "Front Yard"}, {"工场集市", "Works Market"},
+                            {"窑湾", "Kiln Bay"},      {"旧厂房", "Old Mill"},   {"中央公园", "Central Park"},
+                            {"凯旋门", "Victory"},     {"北站", "North Rail"},   {"云顶", "Summit"},
+                            {"银库街", "Treasury"},    {"中央站", "Central"},    {"证券街", "Exchange"},
+                            {"博物馆", "Museum"},      {"剧院路", "Theatre"},    {"大都会", "Metropolis"},
+                            {"北码头", "North Dock"},  {"会展城", "Expo City"},  {"商务街", "Offices"},
+                            {"黄金街", "Gold Street"}, {"新天地", "New Town"},   {"金融街", "Finance"},
+                            {"警局", "Police"},        {"东门", "East Gate"},    {"东站", "East Rail"},
+                            {"白沙湾", "White Bay"},   {"椰林区", "Coconut"},    {"蓝湾", "Blue Bay"},
+                            {"彩虹滩", "Rainbow"},     {"日出湾", "Sunrise"},    {"海洋馆", "Aquarium"},
+                            {"月亮岛", "Moon Isle"},   {"东码头", "East Dock"},  {"落日湾", "Sunset"},
+                            {"花园街", "Gardens"},     {"度假村", "Resort"},     {"沙滩街", "Beach Walk"},
+                            {"观景台", "Lookout"}};
+    static_assert(std::size(names) == 64);
+    std::array<Tile, 64> tiles{};
+    for (int n = 0; n < 64; ++n) {
+        const int district = n / 16;
+        const int value = 900 + district * 570 + ((n * 13 + 3) % 16) * 110;
+        tiles[n] = {names[n], Kind::City, value, value * 8 / 100};
+    }
+    tiles[0] = board[0];
+    tiles[16] = board[7];
+    tiles[32] = board[14];
+    tiles[48] = board[21];
+    for (int d = 0; d < 4; ++d) {
+        const int b = d * 16;
+        tiles[b + 6] = d % 2 == 0 ? board[4] : board[10];
+        tiles[b + 8] = d == 0 ? toll : d == 1 ? shield : d == 2 ? bank : pool;
+        tiles[b + 14] = d % 2 == 0 ? board[2] : board[10];
+    }
+    tiles[27] = boost;
+    tiles[59] = shield;
+    return tiles;
+}();
+inline constexpr std::span<const Tile> maps[]{board, rail, islands, bay};
 inline constexpr int spaces = int(board.size());
 inline constexpr int jail = 7;
 inline constexpr int salary = 2000;

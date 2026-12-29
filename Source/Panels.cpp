@@ -7,6 +7,7 @@ using enum Action;
 
 void Table::dialog() {
     switch (page()) {
+    case Page::TravelDesk: travelView(); break;
     case Page::Collection: collection(); break;
     case Page::Ranking: ranking(); break;
     case Page::Quit:
@@ -397,7 +398,17 @@ void Table::detailsView() {
             {"立即再前进三格并结算落点", "Move three more spaces and resolve your landing."}};
         if (t.kind == Kind::Toll || t.kind == Kind::Pool)
             text(tr("聚宝盆 ", "Fund ") + cash(g.fund), 700, 551, 20, green);
-        text(rules[int(t.kind)](g.english), 700, 506, 23, grey, .5f, 534);
+        const auto rule = t.kind == Kind::Ferry && g.traffic()
+                              ? tr("交通网络已启用，请在站点换乘", "Use the marked transport stops to transfer.")
+                          : t.kind == Kind::Start && g.traffic()
+                              ? tr("主路经过时领工资  ", "Road salary  ") + cash(g.journey.map->plan.payday)
+                              : std::string(rules[int(t.kind)](g.english));
+        text(rule, 700, 506, 23, grey, .5f, 534);
+    }
+    if (g.traffic()) {
+        const int branch = g.journey.map->branch(selected);
+        const auto next = branch >= 0 ? tr("  支路通往 ", "   Branch to ") + tileName(branch) : "";
+        text(hubName(selected) + next, 700, 559, 17, green, .5f, 520);
     }
     button({562, 590, 276, 65}, tr("返回棋盘", "Back to board"), Close);
 }
@@ -406,7 +417,14 @@ void Table::optionsView() {
     if (page() == Page::Help) {
         panel({262, 98, 876, 700}, tr("玩法说明", "How to play"), Book);
         const Label rules[]{
-            {"掷两枚骰子前进，经过起点获得 $2,000。", "Roll two dice to move. Passing Start pays $2,000."},
+            {"主路过起点领工资，支路可改落点。按数字键选择路线。",
+             "Pass Start on the road for salary. Number keys select a route."},
+            {"Y 交通中心    C 电影、自由、策略    X 跟随    F8 画质",
+             "Y Transport   C Camera modes   X Follow   F8 Quality"},
+            {"地铁用一步，渡轮用完余步。过机场后下回合可买票。",
+             "Metro uses one step. Ferry ends the move. Airports enable flights next turn."},
+            {"港口接单后，经过指定仓库交货。经营权可竞拍。",
+             "Take orders at ports and deliver at depots. Bid for concessions."},
             {"买地收租，再次停在自己的地块可以升级，最高五级。",
              "Buy cities. Land on yours to upgrade, up to level 5."},
             {"每升一级租金翻三倍。地图上显示地价，成交后显示租金。",
@@ -432,9 +450,9 @@ void Table::optionsView() {
             {"N 联机    Tab 排行    S 股票    A 资产    L 彩票    H 记录    G 语言",
              "N LAN    Tab Standings    S Stocks    A Assets    L Lotto    H History    G Language"}};
         for (int i = 0; i < int(std::size(rules)); ++i) {
-            const float y = 203.f + i * 37;
+            const float y = 202.f + i * 30;
             icon(Dot, 308, y, 10, 0, i < 7 ? blue : green);
-            text(rules[i](g.english), 331, y, 20, ink, 0, 763);
+            text(rules[i](g.english), 331, y, 18, ink, 0, 763);
         }
         button({575, 696, 250, 56}, tr("返回", "Back"), Close);
     } else if (page() == Page::Settings) {

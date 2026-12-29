@@ -11,7 +11,6 @@ class Models {
   public:
     void load(be::Renderer2D&);
     void card(be::Renderer2D&, bool fate, float t, float offset);
-    void roll(be::Renderer2D&, Dice face, float phase, float time);
     void building(be::Renderer2D&, int level, be::Point2D center, float size, float turn = 0,
                   Use use = Use::Home);
     void token(be::Renderer2D&, int id, be::Point2D center, float size, float angle = 0);
@@ -30,9 +29,12 @@ class Models {
     };
     std::unordered_map<const be::Mesh*, Bounds> bounds;
     std::vector<be::Model3D> visible;
+    be::Mesh lanes, paintedRoute, railBed;
+    void transitScene(const Game&, const CityFrame&);
     void gather(const be::scene::View&, glm::vec3 sun, bool high);
     Harbor harbor;
     bool cityGpu{};
+    uint32_t layerMask = 1;
     glm::mat4 lastView{1};
     float cityClock = -1;
     Phase cityPhase = Phase::Over;
@@ -40,8 +42,6 @@ class Models {
     uint64_t lastSerial{};
     be::Mesh die, tray;
     std::array<be::Mesh, 2> cards;
-    Dice shown{};
-    bool rolling{};
     float yaw = -10;
     int lastLevel = -1;
     Use lastUse = Use::Home;

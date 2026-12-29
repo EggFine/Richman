@@ -33,10 +33,23 @@ struct Station {
             }
             return;
         }
+        if (game.phase == Phase::Auction) {
+            if (game.canBid(net.seat()) && net.sendOrder(game, {Move::Bid, 0, 0, {}, game.decision}))
+                net.publish(game);
+            return;
+        }
         if (net.seat() != game.turn) return;
         Order order;
         switch (game.phase) {
         case Phase::Ready: order.type = Move::Roll; break;
+        case Phase::Dock: order = {Move::Freight, 0, 0, {}, game.decision}; break;
+        case Phase::Junction: {
+            auto list = game.options();
+            const auto k = game.turn % 2 || game.hub(game.position()) == Hub::Metro ? list.size() - 1 : 0;
+            order = {Move::Route, int(list[k].ride), 0, {}, game.decision};
+            break;
+        }
+        case Phase::Defense: order = {Move::Defend, 0, 0, {}, game.decision}; break;
         case Phase::Offer: order.type = Move::Buy; break;
         case Phase::Card: order.type = Move::Flip; break;
         case Phase::Lottery: order.type = Move::LeaveLotto; break;
@@ -53,6 +66,10 @@ void marketSession() {
     auto layout = host.game.layout;
     std::swap(layout[1], layout[3]);
     host.net.layout(layout);
+    auto plan = RoutePlan::standard(28);
+    plan.reverse = true;
+    plan.bends[1] = 1;
+    host.net.transport(plan);
     auto port = host.net.port();
     const auto wait = [&](auto complete) {
         auto end = std::chrono::steady_clock::now() + 3s;
@@ -72,6 +89,7 @@ void marketSession() {
     CHECK(host.net.start(g, 1234));
     wait([&] { return a.net.status() == Lan::Status::Playing && b.net.status() == Lan::Status::Playing; });
     CHECK(a.game.layout == layout && b.game.skills && g.advanced);
+    CHECK(b.game.traffic() && b.game.journey.map->plan == plan);
     CHECK(spectator.net.join(address, port, true, "3456"));
     wait([&] { return spectator.net.status() == Lan::Status::Playing; });
     CHECK(spectator.net.watching() && host.net.connected() == 3 && host.net.viewers() == 1);
@@ -109,11 +127,33 @@ void marketSession() {
     host.net.publish(g);
     wait([&] { return a.game.deeds[5].owner == 0 && b.game.deeds[5].owner == 0; });
     CHECK(g.players[buyer].cash == 15550 && g.current().cash == 13100);
+    g.turn = buyer;
+    g.players[buyer].space = 2;
+    g.phase = Phase::Rolled;
+    g.dice = {2, 3};
+    g.steps = 5;
+    g.advance();
+    CHECK(g.phase == Phase::Junction);
+    host.net.publish(g);
+    wait([&] { return a.game.phase == Phase::Junction && spectator.game.phase == Phase::Junction; });
+    const auto ride = Order{Move::Route, int(Ride::Metro), 0, {}, g.decision};
+    a.net.sendOrder(a.game, ride);
+    a.net.sendOrder(a.game, ride);
+    wait([&] { return g.inTransit() && a.game.inTransit() && b.game.inTransit() && spectator.game.inTransit(); });
+    CHECK(g.current().cash == 15250 && g.save(true) == spectator.game.save(true));
     a.net.leave();
     wait([&] { return g.players[buyer].bot && b.game.players[buyer].bot; });
     CHECK(a.net.canReturn() && a.net.reconnect());
     wait([&] { return a.net.status() == Lan::Status::Playing && !b.game.players[buyer].bot; });
     CHECK(a.net.seat() == buyer && !a.game.players[buyer].bot && a.game.save(true) == g.save(true));
+    CHECK(a.game.inTransit() && g.current().cash == 15250 && !applyOrder(g, buyer, ride));
+    g.advance();
+    host.net.publish(g);
+    wait([&] {
+        return a.game.position() == g.position() && b.game.position() == g.position() &&
+               spectator.game.position() == g.position();
+    });
+    CHECK(g.steps == 4 && g.journey.used && g.current().cash == 15250);
     for (int i = 0; i < 35; ++i) {
         ++g.serial;
         host.net.publish(g);
@@ -128,7 +168,12 @@ void run(int role, unsigned short port) {
     Station host;
     std::array<Station, 7> guests;
     if (role != 2) {
-        CHECK(host.net.host(1, 8, true, port));
+        CHECK(host.net.host(bayMap, 8, true, port, true, true));
+        RoutePlan plan = RoutePlan::standard(64);
+        plan.exits[1] = 8;
+        plan.startCash = 20000;
+        std::swap(plan.hubFrom[3], plan.hubFrom[4]);
+        host.net.transport(plan);
         port = host.net.port();
         std::cout << "port " << port << std::endl;
     }
@@ -151,6 +196,7 @@ void run(int role, unsigned short port) {
         std::this_thread::sleep_for(3ms);
     }
     CHECK(host.game.count() == 8 && host.game.turn == 0 && host.game.day == 2);
+    CHECK(host.game.traffic() && host.game.hub(4) == Hub::Airport && host.game.journey.map->plan.exits[1] == 8);
     if (role) {
         std::cout << "seat " << host.net.seat() << " day 2\n" << host.game.save(true) << std::flush;
         std::this_thread::sleep_for(role == 1 ? 350ms : 500ms);
